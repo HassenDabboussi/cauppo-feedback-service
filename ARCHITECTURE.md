@@ -1,215 +1,165 @@
-# Feedback Service Architecture
+# Feedback Service ARCHITECTURE.md
 Version: 0.1.0
+Date: 2026-03-23
 Language: TypeScript
-Framework: Hono 4.12.8 + Bun 1.3.10
+Framework: Hono 4.12.8 + Bun 1.3.11
 
-## 1. Service Overview
+## 1. Service Responsibility
+feedback-service owns customer feedback submission, feedback lifecycle state, manager moderation workflows, and owner read-only oversight surfaces built from that data. It does not own orders, customers, or restaurants, and it never reaches across service databases directly. Realtime delivery is delegated to notification-service and analytical projection is delegated to analytics-service.
 
-- Responsibility in the system:
-  - Owns private customer feedback capture and manager/owner feedback review surfaces.
-  - Enforces one-feedback-per-order and feedback lifecycle rules.
-- What it owns:
-  - Database `cauppo_feedback`
-  - Feedback moderation/read/archive lifecycle
-  - Feedback events for notifications and analytics
-- What it does NOT own:
-  - Orders, customers, restaurants, or public reviews
-  - Any response/reply workflow; feedback is internal-only
-  - Real-time notification delivery itself; `notification-service` owns that channel
-
-## 2. Tech Stack
-
-- Language/runtime:
-  - TypeScript 5.x on Bun 1.3.10
-- Framework:
-  - Hono 4.12.8
-- Key dependencies:
-  - PostgreSQL 18.3
-  - RabbitMQ 4.2.5 for published feedback lifecycle events
-  - `zod` for request validation
-  - Typed SQL layer for repository access and lifecycle transitions
-  - `jose` or equivalent for Zitadel JWT validation
-- Test runner and libraries:
-  - `bun test`
-  - Hono request-level integration tests
-  - JSON Schema validation for emitted events
+## 2. Technology Stack
+| Component | Library/Version | Purpose |
+|---|---|---|
+| Runtime | Bun 1.3.11 | TypeScript runtime and test execution baseline |
+| Language | TypeScript | Service implementation language |
+| Framework | Hono 4.12.8 | HTTP routing and middleware composition |
+| Validation | Zod 3.23.0 + @hono/zod-validator 0.7.0 | Request and env validation |
+| Database Access | drizzle-orm 0.44.0 + postgres 3.4.0 | Type-safe PostgreSQL access |
+| Messaging | amqplib 0.10.9 | RabbitMQ event publishing |
+| Auth/JWKS | jose 5.9.0 | Zitadel JWT verification |
+| Testing | bun test | Unit and integration test runner |
+| Lint / Format | @biomejs/biome 1.9.0 | Formatting and static analysis |
+| Migrations | drizzle-kit 0.30.0 | Migration generation and application |
+| Containerization | Docker | Multi-stage container build and runtime packaging |
 
 ## 3. Directory Structure
-
 ```text
-.
+feedback-service/
 ├── src/
-│   ├── app/                    # Hono bootstrap and middleware
-│   ├── config/                 # Env parsing and runtime config
-│   ├── contracts/              # HTTP DTOs and event schemas
+│   ├── app/
+│   ├── config/
+│   ├── contracts/
+│   ├── db/
 │   ├── domains/
-│   │   ├── submission/         # Feedback submission and eligibility logic
-│   │   ├── moderation/         # Read/archive flows and summaries
-│   │   └── reporting/          # Owner aggregation read models
+│   ├── events/
 │   ├── http/
-│   │   ├── handlers/           # Route handlers
-│   │   ├── middleware/         # Auth, trace, error, rate-limit
-│   │   └── presenters/         # Response normalization
-│   ├── persistence/            # Repositories and query files
-│   ├── events/                 # RabbitMQ publisher layer
-│   └── lib/                    # Shared validation/error helpers
+│   ├── lib/
+│   ├── middleware/
+│   ├── persistence/
+│   ├── routes/
+│   ├── types/
+│   ├── app.ts
+│   └── index.ts
+├── drizzle/
+│   └── migrations/
 ├── migrations/
 ├── tests/
-│   ├── integration/
 │   ├── contract/
-│   └── fixtures/
+│   ├── fixtures/
+│   ├── integration/
+│   └── smoke.test.ts
+├── ARCHITECTURE.md
 ├── Dockerfile
+├── drizzle.config.ts
 ├── package.json
-├── bun.lock
-└── ARCHITECTURE.md
+└── tsconfig.json
 ```
 
 ## 4. API Catalog
+| Method | Path | Auth | Role(s) | Summary |
+|---|---|---|---|---|
+| GET | /health | No | — | Liveness and dependency health check |
+| POST | /v1/feedback | Yes | CUSTOMER | Submit feedback for an order in SERVED status |
+| GET | /v1/feedback/{feedbackId} | Yes | CUSTOMER | Read customer-owned feedback detail |
+| GET | /v1/manager/feedback | Yes | MANAGER | List feedback for the selected restaurant |
+| GET | /v1/manager/feedback/{feedbackId} | Yes | MANAGER | Read one feedback item |
+| PATCH | /v1/manager/feedback/{feedbackId}/read | Yes | MANAGER | Transition feedback from SUBMITTED to READ |
+| PATCH | /v1/manager/feedback/{feedbackId}/archive | Yes | MANAGER | Transition feedback from READ to ARCHIVED |
+| PATCH | /v1/manager/feedback/{feedbackId}/unarchive | Yes | MANAGER | Restore archived feedback to READ |
+| GET | /v1/manager/feedback/summary | Yes | MANAGER | Read restaurant feedback KPIs and aggregates |
+| GET | /v1/owner/feedback | Yes | OWNER | Read organization-level aggregates, trends, and restaurant rankings for feedback |
+| GET | /v1/owner/restaurants/{restaurantId}/feedback | Yes | OWNER | Read a restaurant-level summary view with read-only aggregate feedback data |
+| POST | /v1/manager/feedback/batch/read | Yes | MANAGER | Bulk-mark feedback items as READ |
+| POST | /v1/manager/feedback/batch/archive | Yes | MANAGER | Bulk-archive feedback items |
 
-| Method | Path | Auth Required | Description | Request summary | Success summary |
-|---|---|---|---|---|---|
-| POST | `/v1/feedback` | CUSTOMER | Submit feedback for completed order | `{ orderId, rating, comment? }` | Created feedback record |
-| GET | `/v1/feedback/{feedbackId}` | CUSTOMER | Read customer-owned feedback | Feedback ID | Feedback detail + order summary |
-| GET | `/v1/manager/feedback` | MANAGER | List feedback for assigned restaurant | Rating/status/date/search filters | `feedback[]`, `pagination` |
-| GET | `/v1/manager/feedback/{feedbackId}` | MANAGER | Read one feedback item with order detail | Feedback ID | Feedback + masked customer/order context |
-| PATCH | `/v1/manager/feedback/{feedbackId}/read` | MANAGER | Mark feedback as read | No body | Status transitioned to `READ` |
-| PATCH | `/v1/manager/feedback/{feedbackId}/archive` | MANAGER | Archive feedback | No body | Status transitioned to `ARCHIVED` |
-| PATCH | `/v1/manager/feedback/{feedbackId}/unarchive` | MANAGER | Restore archived feedback | No body | Status transitioned back to `READ` |
-| GET | `/v1/manager/feedback/summary` | MANAGER | Aggregate restaurant feedback KPIs | `period` filter | Averages, distribution, issue/praise keywords |
-| POST | `/v1/manager/feedback/batch/read` | MANAGER | Bulk-mark feedback as read | `{ feedbackIds[] }` | Bulk update result |
-| POST | `/v1/manager/feedback/batch/archive` | MANAGER | Bulk-archive feedback | `{ feedbackIds[] }` | Bulk archive result |
-| GET | `/v1/owner/feedback` | OWNER | Cross-restaurant feedback listing | Restaurant/rating/date filters | `feedback[]`, org-level summary |
-| GET | `/v1/owner/restaurants/{restaurantId}/feedback` | OWNER | Feedback drill-down for one restaurant | Restaurant ID + filters | Restaurant feedback + summary |
+⚠️ DOC DISCREPANCY: docs/api-contracts.md defines GET /v1/manager/feedback twice. This file keeps one canonical listing row and preserves the distinct batch endpoints separately.
 
-Canonical notes:
-- The seed doc duplicates `GET /v1/manager/feedback`; this architecture keeps a single canonical listing endpoint.
-- Errors must use the shared system error contract, not the seed doc's `error`/`errors` shape.
+### Internal Endpoints (if any)
+No canonical internal REST endpoints are defined for feedback-service in project_management/SYSTEM_ARCHITECTURE.md.
+
+⚠️ DOC DISCREPANCY: feedback submission depends on verifying that the target order is currently in `SERVED` status, but SYSTEM_ARCHITECTURE.md does not yet define a formal order-service eligibility endpoint. Until that contract is added, implementations must avoid cross-database reads and use a dedicated internal contract or projection.
+
+### Ownership and Access Boundary
+- MANAGER is the sole operator for raw feedback queues and lifecycle transitions such as READ and ARCHIVED.
+- OWNER access is read-only and aggregate-first: organization rollups, restaurant rankings, trend summaries, and bounded restaurant-level drill-downs.
+- Owner-facing responses must not become a second moderation surface or expose mutation actions that duplicate manager responsibility.
 
 ## 5. Data Models
+### Table: customer_feedback
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | UUID | PK | Feedback ID |
+| customer_id | UUID | FK -> users, NOT NULL | Customer UUID from user-service projection |
+| restaurant_id | UUID | FK -> restaurants, NOT NULL | Restaurant UUID |
+| order_id | UUID | FK -> orders, UNIQUE, Nullable | Enforces one feedback record per order |
+| content | TEXT | NOT NULL | Feedback body text |
+| rating | INTEGER | CHECK 1-5 | Star rating |
+| status | feedback_status | DEFAULT 'SUBMITTED' | SUBMITTED, READ, or ARCHIVED |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | Submission timestamp |
 
-Database: `cauppo_feedback`
+## 6. Events Published
+| Exchange | Routing Key | Trigger | Payload Fields |
+|---|---|---|---|
+| cauppo.feedback | feedback.submitted | Customer submits feedback | feedbackId, orderId, restaurantId, customerId, rating, hasComment |
+| cauppo.feedback | feedback.read | Manager marks feedback as read | feedbackId, restaurantId, readBy |
+| cauppo.feedback | feedback.archived | Manager archives feedback | feedbackId, restaurantId, archivedBy |
 
-### Physical table owned by this service
-
-#### `customer_feedback`
-
-| Column | Type | Constraints |
+## 7. Events Consumed
+| Exchange | Routing Key | Handler Action |
 |---|---|---|
-| `id` | UUID | PK |
-| `customer_id` | UUID | logical ref to user projection, not null |
-| `restaurant_id` | UUID | logical ref to restaurant authority, not null |
-| `order_id` | UUID | logical ref to order-service, unique, nullable |
-| `content` | text | not null |
-| `rating` | integer | check 1-5 |
-| `status` | `feedback_status` | default `SUBMITTED` |
-| `created_at` | timestamptz | default now() |
+| — | — | No canonical RabbitMQ consumers are defined for feedback-service in v0.1 |
 
-Enum fields:
-- `feedback_status`: `SUBMITTED`, `READ`, `ARCHIVED`
+## 8. Dependencies
+### Upstream (services this service calls)
+| Service | Purpose | Contract Location |
+|---|---|---|
+| order-service | Verify that an order is in `SERVED` status before feedback submission | ⚠️ Not yet formalized in project_management/SYSTEM_ARCHITECTURE.md |
 
-Lifecycle constraints:
-- Exactly one feedback record per order.
-- Feedback may be submitted only for orders in `SERVED` or `PAID` terminal-eligible states.
-- Managers may transition `SUBMITTED -> READ -> ARCHIVED`; unarchive returns `ARCHIVED -> READ`.
+### Downstream (services that call this service)
+| Service | Via | Purpose |
+|---|---|---|
+| frontend | HTTPS REST | Customer submission flows and manager or owner review flows |
+| notification-service | RabbitMQ | Manager realtime notifications for submitted feedback |
+| analytics-service | RabbitMQ | Feedback metrics and owner feedback aggregates |
 
-Cross-service reference rule:
-- Because `orders`, `users`, and `restaurants` live in other service-owned databases, the references above are UUID-based logical relationships validated by API/event-level rules, not physical cross-database foreign keys.
+## 9. Coding Standards
+- Files use kebab-case; exported types use PascalCase; functions and variables use camelCase.
+- All validation must be schema-driven and all HTTP failures must use the shared error shape from SYSTEM_ARCHITECTURE.md §5.2.
+- Logs must be structured JSON with timestamp, service, level, message, traceId, restaurantId, orderId, feedbackId, and path.
+- Test files live under tests/ and cover feedback lifecycle behavior, aggregate queries, and published contract payloads rather than implementation-private repository details.
 
-## 6. Events
+## 10. Testing Strategy
+| Test Type | Tooling | Location | Notes |
+|---|---|---|---|
+| Integration | bun test | tests/integration | Submit, read, archive, restore, and listing flows |
+| Contract | bun test | tests/contract | Published event schemas and API contract assertions |
+| Smoke | bun test | tests/smoke.test.ts | Minimal boot and health-path coverage |
 
-### Published
+### Task Mode Classification Guide
+| Scenario | Task Mode | Rationale |
+|---|---|---|
+| Config, scaffold, env setup | NO-TEST | Structural changes with no externally visible behavior |
+| New HTTP endpoint | CONTRACT-TDD | API request and response behavior is the contract surface |
+| Business rule (e.g., one-feedback-per-order, archive lifecycle) | BDD-TDD | Feedback state transitions have precise pass/fail rules |
+| Cross-service API change | CONTRACT-CDC | Notification and analytics consumers depend on stable event contracts |
+| UI page or component | IMPLEMENT-FIRST | Not applicable in this backend service |
 
-| Topic / Routing Key | Payload shape |
+## 11. Infrastructure
+| Requirement | Value |
 |---|---|
-| `cauppo.feedback` / `feedback.submitted` | `{ feedbackId, orderId, restaurantId, customerId, rating, hasComment }` |
-| `cauppo.feedback` / `feedback.read` | `{ feedbackId, restaurantId, readBy }` |
-| `cauppo.feedback` / `feedback.archived` | `{ feedbackId, restaurantId, archivedBy }` |
+| Database | cauppo_feedback |
+| Redis | No |
+| RabbitMQ | Yes |
+| MinIO/R2 | No |
+| SMTP (Mailpit/Resend) | No |
+| Internal port | 3002 |
 
-### Subscribed
-
-- No feedback-consumer event contract is yet canonical in `SYSTEM_ARCHITECTURE.md`.
-- The service must never read `order-service` tables directly. Eligibility validation must be satisfied through an internal contract or an event-fed read model when that contract is formalized.
-
-## 7. External Integrations
-
-| Integration | Usage | Auth pattern |
+## 12. Environment Variables
+| Variable | Required | Description |
 |---|---|---|
-| Zitadel | JWT validation for CUSTOMER, MANAGER, and OWNER calls | Cached JWKS validation |
-| RabbitMQ | Publish feedback lifecycle events | Private broker credentials |
-| order-service domain contract | Validate that the order belongs to the caller and is feedback-eligible | Internal service trust boundary only; no direct DB reads |
-
-Zitadel integration details:
-- Only access tokens are accepted.
-- Claims must include the selected role and context used to authorize manager/owner reads.
-
-## 8. Coding Standards
-
-- Naming conventions:
-  - Files: kebab-case
-  - Functions/variables: camelCase
-  - Types/interfaces: PascalCase
-- Error handling:
-  - Always emit the shared error shape from `SYSTEM_ARCHITECTURE.md` Section 5.2.
-  - Map business failures to stable codes such as `FEEDBACK_EXISTS`, `ORDER_NOT_FOUND`, `ORDER_NOT_SERVED`, `NOT_ARCHIVED`.
-- Logging:
-  - Structured JSON with `traceId`, `restaurantId`, `orderId`, `feedbackId`, and caller role where available.
-  - Do not log raw comment text at `INFO`; reserve full payload logging for redacted debug contexts.
-- File organization rules:
-  - Keep moderation/reporting queries separate from submission logic.
-  - All event payload builders live in `src/events/` and are reused by contract tests.
-
-## 9. Testing Strategy
-
-- Runner/configuration:
-  - `bun test` for domain and HTTP integration tests
-  - API tests through Hono app requests with seeded Postgres fixtures
-  - Event schema checks for every published feedback event
-- Test locations:
-  - `tests/integration/` for submit/read/archive flows
-  - `tests/contract/` for event schemas and consumer-facing API contracts
-  - `tests/fixtures/` for order eligibility samples and JWT claims
-- Task Mode classification guide:
-  - `NO-TEST`: Dockerfile edits, logger wiring, `.env.example`, migration stub creation
-  - `IMPLEMENT-FIRST`: No backend equivalent
-  - `BDD-TDD`: duplicate-prevention rules, lifecycle transitions, summary aggregation, permission checks
-  - `CONTRACT-TDD`: submit endpoint, manager/owner listing endpoints, batch operations
-  - `CONTRACT-CDC`: `feedback.submitted`, `feedback.read`, `feedback.archived` payload contracts
-- Performance/load:
-  - Load-test manager list/summary queries with realistic restaurant volumes
-  - Validate dedupe and idempotency under repeated submission attempts for the same order
-
-## 10. Infrastructure Requirements
-
-- Database setup:
-  - Postgres database: `cauppo_feedback`
-  - SQL-first service-scoped migrations only
-  - Index `order_id` unique and add common filter indexes for `restaurant_id`, `status`, `created_at`, and `rating`
-- Environment variables:
-  - `PORT=3002`
-  - `CAUPPO_ENV`
-  - `CAUPPO_TRACE_HEADER`
-  - `DATABASE_URL`
-  - `RABBITMQ_URL`
-  - `ZITADEL_ISSUER_URL`
-  - `ZITADEL_AUDIENCE`
-  - `ORDER_SERVICE_INTERNAL_URL` or equivalent canonical eligibility contract URL once formalized
-- Environment contract:
-  - Supported runtime environments: `development`, `test`, `staging`, `production`.
-  - `CAUPPO_ENV` must match one of those values and is validated at startup before the HTTP server boots.
-  - The repository-local `.env.example` is the canonical onboarding contract for the unprefixed runtime variables above. No parent-workspace or sibling-repository env file is part of this service contract.
-- Required Docker configuration:
-  - Multi-stage Bun image pinned to `oven/bun:1.3.10-alpine`
-  - Non-root runtime user
-  - HTTP healthcheck on `/health`
-  - Private network attachment only; public ingress through Traefik
-- Health check endpoint specification:
-  - `GET /health`
-  - Checks Postgres and RabbitMQ
-- Port assignment:
-  - Internal bind port `3002`
-
-## 11. Service-Specific Notes
-
-- Feedback is private operational feedback, not a public review surface.
-- `feedback.submitted` should notify managers in real time; owner WebSocket delivery in the seed docs is explicitly non-canonical per `SYSTEM_ARCHITECTURE.md`.
-- The service cannot rely on physical FKs to `orders` because databases are service-scoped; implementers must use a contract-safe eligibility mechanism.
+| CAUPPO_ENV | Yes | Runtime environment: development, test, staging, or production |
+| PORT | Yes | HTTP bind port; default 3002 |
+| DATABASE_URL | Yes | PostgreSQL connection string for cauppo_feedback |
+| RABBITMQ_URL | Yes | RabbitMQ broker connection string |
+| ZITADEL_ISSUER_URL | Yes | Zitadel OIDC issuer URL |
+| ZITADEL_AUDIENCE | Yes | Expected JWT audience |
