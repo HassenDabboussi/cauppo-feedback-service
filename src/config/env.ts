@@ -15,8 +15,8 @@ const urlString = z.string().min(1).refine(isUrl, {
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3002),
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  CAUPPO_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
+  CAUPPO_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
   CAUPPO_TRACE_HEADER: z.string().min(1).default('x-trace-id'),
   DATABASE_URL: urlString,
   REDIS_URL: urlString,

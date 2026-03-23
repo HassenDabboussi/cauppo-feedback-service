@@ -1,0 +1,10 @@
+# .dockerignore for TypeScript service
+.git
+.gitignore
+*.md
+node_modules/
+dist/
+coverage/
+.env*
+*.test.ts
+tests/

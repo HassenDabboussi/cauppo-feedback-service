@@ -37,7 +37,7 @@ Framework: Hono 4.12.8 + Bun 1.3.10
 ## 3. Directory Structure
 
 ```text
-feedback-service/
+.
 ├── src/
 │   ├── app/                    # Hono bootstrap and middleware
 │   ├── config/                 # Env parsing and runtime config
@@ -193,6 +193,10 @@ Zitadel integration details:
   - `ZITADEL_ISSUER_URL`
   - `ZITADEL_AUDIENCE`
   - `ORDER_SERVICE_INTERNAL_URL` or equivalent canonical eligibility contract URL once formalized
+- Environment contract:
+  - Supported runtime environments: `development`, `test`, `staging`, `production`.
+  - `CAUPPO_ENV` must match one of those values and is validated at startup before the HTTP server boots.
+  - The repository-local `.env.example` is the canonical onboarding contract for the unprefixed runtime variables above. No parent-workspace or sibling-repository env file is part of this service contract.
 - Required Docker configuration:
   - Multi-stage Bun image pinned to `oven/bun:1.3.10-alpine`
   - Non-root runtime user
