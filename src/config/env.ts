@@ -15,8 +15,12 @@ const urlString = z.string().min(1).refine(isUrl, {
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3002),
-  NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
-  CAUPPO_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
+  NODE_ENV: z
+    .enum(['development', 'test', 'staging', 'production'])
+    .default('development'),
+  CAUPPO_ENV: z
+    .enum(['development', 'test', 'staging', 'production'])
+    .default('development'),
   CAUPPO_TRACE_HEADER: z.string().min(1).default('x-trace-id'),
   DATABASE_URL: urlString,
   REDIS_URL: urlString,
@@ -26,10 +30,9 @@ const envSchema = z.object({
   ZITADEL_AUDIENCE: z.string().min(1).default('feedback-service'),
   JWT_AUDIENCE: z.string().min(1).default('feedback-service'),
   ZITADEL_CLIENT_ID: z.string().min(1),
-  ORDER_SERVICE_INTERNAL_URL: urlString,
 })
 
-export type EnvConfig = z.infer<typeof envSchema>
+type EnvConfig = z.infer<typeof envSchema>
 
 const fallbackEnv: Record<keyof EnvConfig, string | number> = {
   PORT: 3002,
@@ -45,7 +48,6 @@ const fallbackEnv: Record<keyof EnvConfig, string | number> = {
   ZITADEL_AUDIENCE: 'feedback-service',
   JWT_AUDIENCE: 'feedback-service',
   ZITADEL_CLIENT_ID: 'placeholder-client-id',
-  ORDER_SERVICE_INTERNAL_URL: 'http://localhost:8082',
 }
 
 const buildEnvSource = (strict: boolean) => {

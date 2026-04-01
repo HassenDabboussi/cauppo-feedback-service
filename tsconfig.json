@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "ignoreDeprecations": "5.0",
     "skipLibCheck": true,
     "types": ["bun-types"],
     "baseUrl": ".",

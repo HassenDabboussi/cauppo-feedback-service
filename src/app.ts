@@ -1,1 +1,1 @@
-export { default } from './app/index'
+export { createApp } from './app/index'

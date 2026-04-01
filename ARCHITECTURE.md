@@ -1,11 +1,16 @@
 # Feedback Service ARCHITECTURE.md
-Version: 0.1.0
-Date: 2026-03-23
+Version: 0.1.1
+Date: 2026-03-29
 Language: TypeScript
 Framework: Hono 4.12.8 + Bun 1.3.11
 
 ## 1. Service Responsibility
 feedback-service owns customer feedback submission, feedback lifecycle state, manager moderation workflows, and owner read-only oversight surfaces built from that data. It does not own orders, customers, or restaurants, and it never reaches across service databases directly. Realtime delivery is delegated to notification-service and analytical projection is delegated to analytics-service.
+
+### Runtime Status (2026-03-31)
+- Customer submission and manager review routes are live.
+- The order-projection consumer is started at boot (`src/index.ts` calls `startOrderProjectionConsumer` before `serve()`). Startup is fail-closed — failure exits the process. Eligibility reads wrap the projection in a try/catch that returns 503 `PROJECTION_UNAVAILABLE` if the projection store is unreachable.
+- `ARCHIVED` is not terminal. Canonical moderation allows `ARCHIVED -> READ` via explicit unarchive, and batch moderation must follow the same lifecycle rule.
 
 ## 2. Technology Stack
 | Component | Library/Version | Purpose |
@@ -74,15 +79,20 @@ feedback-service/
 
 ⚠️ DOC DISCREPANCY: docs/api-contracts.md defines GET /v1/manager/feedback twice. This file keeps one canonical listing row and preserves the distinct batch endpoints separately.
 
+Batch read and batch archive apply the same lifecycle rule as single-item moderation: neither endpoint implicitly restores archived feedback, and `PATCH /v1/manager/feedback/{feedbackId}/unarchive` is the only canonical `ARCHIVED -> READ` path.
+
 ### Internal Endpoints (if any)
 No canonical internal REST endpoints are defined for feedback-service in project_management/SYSTEM_ARCHITECTURE.md.
 
-⚠️ DOC DISCREPANCY: feedback submission depends on verifying that the target order is currently in `SERVED` status, but SYSTEM_ARCHITECTURE.md does not yet define a formal order-service eligibility endpoint. Until that contract is added, implementations must avoid cross-database reads and use a dedicated internal contract or projection.
+Feedback submission eligibility is projection-based in v0.1: feedback-service consumes `cauppo.orders` `order.created` and `order.status_changed`, maintains a local order snapshot keyed by `order_id`, and validates `POST /v1/feedback` against that projection.
+
+⚠️ DOC DISCREPANCY: docs/api-contracts.md does not yet describe the projection-based order eligibility seam. The canonical implementation contract is the local projection defined by SYSTEM_ARCHITECTURE.md §3.2-§3.3, not a synchronous order-service REST lookup.
 
 ### Ownership and Access Boundary
 - MANAGER is the sole operator for raw feedback queues and lifecycle transitions such as READ and ARCHIVED.
 - OWNER access is read-only and aggregate-first: organization rollups, restaurant rankings, trend summaries, and bounded restaurant-level drill-downs.
 - Owner-facing responses must not become a second moderation surface or expose mutation actions that duplicate manager responsibility.
+- `PATCH /v1/manager/feedback/{feedbackId}/unarchive` is the sole canonical way to restore `ARCHIVED -> READ`; archived feedback remains readable while archived and does not bypass manager-only moderation ownership.
 
 ## 5. Data Models
 ### Table: customer_feedback
@@ -94,8 +104,18 @@ No canonical internal REST endpoints are defined for feedback-service in project
 | order_id | UUID | FK -> orders, UNIQUE, Nullable | Enforces one feedback record per order |
 | content | TEXT | NOT NULL | Feedback body text |
 | rating | INTEGER | CHECK 1-5 | Star rating |
-| status | feedback_status | DEFAULT 'SUBMITTED' | SUBMITTED, READ, or ARCHIVED |
+| status | feedback_status | DEFAULT 'SUBMITTED' | SUBMITTED, READ, or ARCHIVED; `ARCHIVED` may transition back to `READ` only through explicit unarchive |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | Submission timestamp |
+
+### Table: order_feedback_projection
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| order_id | UUID | PK | Order UUID sourced from order-service events |
+| restaurant_id | UUID | NOT NULL | Restaurant UUID used for tenant-safe filtering |
+| customer_id | UUID | NOT NULL | Customer UUID used for ownership checks |
+| status | order_status | NOT NULL | Latest projected canonical order status |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | Projection row creation time |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | Last applied event time |
 
 ## 6. Events Published
 | Exchange | Routing Key | Trigger | Payload Fields |
@@ -103,17 +123,19 @@ No canonical internal REST endpoints are defined for feedback-service in project
 | cauppo.feedback | feedback.submitted | Customer submits feedback | feedbackId, orderId, restaurantId, customerId, rating, hasComment |
 | cauppo.feedback | feedback.read | Manager marks feedback as read | feedbackId, restaurantId, readBy |
 | cauppo.feedback | feedback.archived | Manager archives feedback | feedbackId, restaurantId, archivedBy |
+| cauppo.feedback | feedback.unarchived | Manager restores archived feedback to READ | feedbackId, restaurantId, restoredBy |
 
 ## 7. Events Consumed
 | Exchange | Routing Key | Handler Action |
 |---|---|---|
-| — | — | No canonical RabbitMQ consumers are defined for feedback-service in v0.1 |
+| cauppo.orders | order.created | Seed the local order-feedback projection with `order_id`, `restaurant_id`, `customer_id`, and the initial status baseline used by submission guards |
+| cauppo.orders | order.status_changed | Update the projected order status; `SERVED` is the only eligible feedback-submission state |
 
 ## 8. Dependencies
 ### Upstream (services this service calls)
 | Service | Purpose | Contract Location |
 |---|---|---|
-| order-service | Verify that an order is in `SERVED` status before feedback submission | ⚠️ Not yet formalized in project_management/SYSTEM_ARCHITECTURE.md |
+| order-service | Consume `order.created` and `order.status_changed` to maintain the local feedback-eligibility projection used by submission and owned-detail flows | project_management/SYSTEM_ARCHITECTURE.md §3.2-§3.3 |
 
 ### Downstream (services that call this service)
 | Service | Via | Purpose |
@@ -148,7 +170,7 @@ No canonical internal REST endpoints are defined for feedback-service in project
 | Requirement | Value |
 |---|---|
 | Database | cauppo_feedback |
-| Redis | No |
+| Redis | Yes (health monitoring probe; rate-limiting and session caching reserved for future sprints) |
 | RabbitMQ | Yes |
 | MinIO/R2 | No |
 | SMTP (Mailpit/Resend) | No |
@@ -161,5 +183,6 @@ No canonical internal REST endpoints are defined for feedback-service in project
 | PORT | Yes | HTTP bind port; default 3002 |
 | DATABASE_URL | Yes | PostgreSQL connection string for cauppo_feedback |
 | RABBITMQ_URL | Yes | RabbitMQ broker connection string |
+| REDIS_URL | Yes | Redis connection URL for health monitoring probe |
 | ZITADEL_ISSUER_URL | Yes | Zitadel OIDC issuer URL |
 | ZITADEL_AUDIENCE | Yes | Expected JWT audience |

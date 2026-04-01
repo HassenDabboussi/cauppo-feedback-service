@@ -3,6 +3,8 @@ import postgres from 'postgres'
 
 import { loadConfig } from '../config/env'
 
+export type DrizzleDb = ReturnType<typeof drizzle>
+
 let queryClient: ReturnType<typeof postgres> | undefined
 let db: ReturnType<typeof drizzle> | undefined
 
