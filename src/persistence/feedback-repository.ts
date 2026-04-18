@@ -30,7 +30,6 @@ export type FeedbackRepository = {
   bulkUpdateStatus(
     feedbackIds: string[],
     newStatus: string,
-    restaurantId?: string,
   ): Promise<{ updated: number }>
   listByRestaurant(
     restaurantId: string,
@@ -41,22 +40,16 @@ export type FeedbackRepository = {
 
 const mapSavedFeedback = (
   row: typeof customerFeedback.$inferSelect,
-): SavedFeedback => {
-  if (!row.orderId) {
-    throw new Error('customer_feedback row missing orderId')
-  }
-
-  return {
-    feedbackId: row.id,
-    orderId: row.orderId,
-    customerId: row.customerId,
-    restaurantId: row.restaurantId,
-    content: row.content,
-    rating: row.rating,
-    status: row.status,
-    createdAt: row.createdAt,
-  }
-}
+): SavedFeedback => ({
+  feedbackId: row.id,
+  orderId: row.orderId as string,
+  customerId: row.customerId,
+  restaurantId: row.restaurantId,
+  content: row.content,
+  rating: row.rating,
+  status: row.status,
+  createdAt: row.createdAt,
+})
 
 const toFeedbackStatus = (status: string): FeedbackStatus =>
   status as FeedbackStatus
@@ -91,6 +84,10 @@ export function makeFeedbackRepository(db: DrizzleDb): FeedbackRepository {
         })
         .returning()
 
+      if (!savedFeedback) {
+        throw new Error('Failed to persist feedback record')
+      }
+
       return mapSavedFeedback(savedFeedback)
     },
 
@@ -122,27 +119,17 @@ export function makeFeedbackRepository(db: DrizzleDb): FeedbackRepository {
     async bulkUpdateStatus(
       feedbackIds: string[],
       newStatus: string,
-      restaurantId?: string,
     ): Promise<{ updated: number }> {
       if (feedbackIds.length === 0) {
         return { updated: 0 }
       }
-
-      const scopeFilter = restaurantId
-        ? eq(customerFeedback.restaurantId, restaurantId)
-        : undefined
 
       const updatedFeedback = await db
         .update(customerFeedback)
         .set({
           status: toFeedbackStatus(newStatus),
         })
-        .where(
-          and(
-            inArray(customerFeedback.id, feedbackIds),
-            ...(scopeFilter ? [scopeFilter] : []),
-          ),
-        )
+        .where(inArray(customerFeedback.id, feedbackIds))
         .returning({ feedbackId: customerFeedback.id })
 
       return { updated: updatedFeedback.length }

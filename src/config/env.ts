@@ -50,8 +50,56 @@ const fallbackEnv: Record<keyof EnvConfig, string | number> = {
   ZITADEL_CLIENT_ID: 'placeholder-client-id',
 }
 
+const approvedTestProvenance = 'isolated-test' as const
+
+const isApprovedTestDatabaseUrl = (value: unknown) =>
+  typeof value === 'string' && /_test($|\?)/.test(value)
+
+const isTestRuntime = (source: Record<string, unknown>) =>
+  source.NODE_ENV === 'test' ||
+  source.CAUPPO_ENV === 'test' ||
+  source.CAUPPO_TEST_ENV_APPROVED === 'true'
+
+const reportUnsafeTestEnvAndExit = (message: string) => {
+  console.error('[feedback-service] unsafe test environment configuration')
+  console.error(message)
+  process.exit(1)
+}
+
+const assertApprovedTestEnv = (source: Record<string, unknown>) => {
+  if (!isTestRuntime(source)) {
+    return
+  }
+
+  if (source.NODE_ENV !== 'test') {
+    reportUnsafeTestEnvAndExit('NODE_ENV must be test for approved feedback-service test entrypoints.')
+  }
+
+  if (source.CAUPPO_ENV !== 'test') {
+    reportUnsafeTestEnvAndExit('CAUPPO_ENV must be test for approved feedback-service test entrypoints.')
+  }
+
+  if (source.CAUPPO_TEST_ENV_APPROVED !== 'true') {
+    reportUnsafeTestEnvAndExit(
+      'CAUPPO_TEST_ENV_APPROVED=true is required before feedback-service can boot in test mode.',
+    )
+  }
+
+  if (source.CAUPPO_ENV_PROVENANCE !== approvedTestProvenance) {
+    reportUnsafeTestEnvAndExit(
+      'CAUPPO_ENV_PROVENANCE must be isolated-test for approved feedback-service test entrypoints.',
+    )
+  }
+
+  if (!isApprovedTestDatabaseUrl(source.DATABASE_URL)) {
+    reportUnsafeTestEnvAndExit(
+      `DATABASE_URL must target a _test database for feedback-service test execution. Received ${String(source.DATABASE_URL ?? '<missing>')}.`,
+    )
+  }
+}
+
 const buildEnvSource = (strict: boolean) => {
-  if (strict) {
+  if (strict || isTestRuntime(process.env)) {
     return process.env
   }
 
@@ -109,12 +157,19 @@ const reportEnvErrorAndExit = (error: z.ZodError<unknown>) => {
 export const loadConfig = (options: { strict?: boolean } = {}): EnvConfig => {
   const strict = options.strict ?? false
   const source = buildEnvSource(strict)
+  const failClosed = strict || isTestRuntime(source)
 
   try {
+    assertApprovedTestEnv(source)
+
     return envSchema.parse(source)
   } catch (error) {
-    if (strict && error instanceof z.ZodError) {
+    if (failClosed && error instanceof z.ZodError) {
       reportEnvErrorAndExit(error)
+    }
+
+    if (failClosed && error instanceof Error) {
+      reportUnsafeTestEnvAndExit(error.message)
     }
 
     if (error instanceof z.ZodError) {

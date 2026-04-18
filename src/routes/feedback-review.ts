@@ -10,7 +10,6 @@ import {
 } from '../domains/feedback/list-feedback'
 import {
   type ModerationAction,
-  canApplyModerationAction,
   getModerationTargetStatus,
   moderateFeedback,
 } from '../domains/feedback/moderate-feedback'
@@ -205,37 +204,6 @@ const parseBatchRequest = async (
   }
 }
 
-const resolveEligibleBatchFeedbackIds = async (
-  feedbackIds: string[],
-  action: Extract<ModerationAction, 'read' | 'archive'>,
-  managerRestaurantId: string,
-  feedbackRepository: Partial<
-    Pick<FeedbackRepository, 'findById' | 'bulkUpdateStatus'>
-  >,
-) => {
-  const findById = feedbackRepository.findById?.bind(feedbackRepository)
-
-  if (!findById || feedbackIds.length === 0) {
-    return feedbackIds
-  }
-
-  const uniqueFeedbackIds = [...new Set(feedbackIds)]
-  const feedback = await Promise.all(
-    uniqueFeedbackIds.map(async (feedbackId) => ({
-      feedbackId,
-      feedback: await findById(feedbackId),
-    })),
-  )
-
-  return feedback
-    .filter(
-      ({ feedback: savedFeedback }) =>
-        savedFeedback?.restaurantId === managerRestaurantId &&
-        canApplyModerationAction(savedFeedback.status, action),
-    )
-    .map(({ feedbackId }) => feedbackId)
-}
-
 const requireManagerContext = (
   context: Pick<Context, 'get' | 'req'>,
 ):
@@ -263,84 +231,6 @@ const requireManagerContext = (
   }
 }
 
-const getModerationRepository = (
-  context: Pick<Context, 'get' | 'req'>,
-  feedbackRepository: Partial<
-    Pick<FeedbackRepository, 'findById' | 'updateStatus'>
-  >,
-):
-  | {
-      ok: true
-      repo: Pick<FeedbackRepository, 'findById' | 'updateStatus'>
-    }
-  | { ok: false; response: Response } => {
-  const findById = feedbackRepository.findById?.bind(feedbackRepository)
-  const updateStatus = feedbackRepository.updateStatus?.bind(feedbackRepository)
-
-  if (!findById || !updateStatus) {
-    return {
-      ok: false,
-      response: toJsonErrorResponse(
-        jsonError(
-          context,
-          'NOT_IMPLEMENTED',
-          'Feedback moderation is not implemented yet',
-          501,
-        ),
-      ),
-    }
-  }
-
-  return {
-    ok: true,
-    repo: {
-      findById,
-      updateStatus,
-    },
-  }
-}
-
-const getBatchModerationRepository = (
-  context: Pick<Context, 'get' | 'req'>,
-  feedbackRepository: Partial<
-    Pick<FeedbackRepository, 'findById' | 'bulkUpdateStatus'>
-  >,
-):
-  | {
-      ok: true
-      repo: {
-        findById?: FeedbackRepository['findById']
-        bulkUpdateStatus: FeedbackRepository['bulkUpdateStatus']
-      }
-    }
-  | { ok: false; response: Response } => {
-  const findById = feedbackRepository.findById?.bind(feedbackRepository)
-  const bulkUpdateStatus =
-    feedbackRepository.bulkUpdateStatus?.bind(feedbackRepository)
-
-  if (!bulkUpdateStatus) {
-    return {
-      ok: false,
-      response: toJsonErrorResponse(
-        jsonError(
-          context,
-          'NOT_IMPLEMENTED',
-          'Feedback moderation is not implemented yet',
-          501,
-        ),
-      ),
-    }
-  }
-
-  return {
-    ok: true,
-    repo: {
-      findById,
-      bulkUpdateStatus,
-    },
-  }
-}
-
 export function makeFeedbackReviewRoutes(deps: {
   feedbackRepository: Pick<FeedbackRepository, 'listByRestaurant' | 'listAll'> &
     Partial<
@@ -357,22 +247,20 @@ export function makeFeedbackReviewRoutes(deps: {
         return managerResult.response
       }
 
-      const moderationRepository = getModerationRepository(
-        c,
-        deps.feedbackRepository,
-      )
-
-      if (!moderationRepository.ok) {
-        return moderationRepository.response
-      }
-
       const feedbackId = c.req.param('feedbackId') ?? ''
 
       const result = await moderateFeedback(
         feedbackId,
         action,
         managerResult.restaurantId,
-        moderationRepository.repo,
+        {
+          findById: deps.feedbackRepository.findById!.bind(
+            deps.feedbackRepository,
+          ),
+          updateStatus: deps.feedbackRepository.updateStatus!.bind(
+            deps.feedbackRepository,
+          ),
+        },
       )
 
       if (!result.success) {
@@ -405,26 +293,9 @@ export function makeFeedbackReviewRoutes(deps: {
         return batchResult.response
       }
 
-      const moderationRepository = getBatchModerationRepository(
-        c,
-        deps.feedbackRepository,
-      )
-
-      if (!moderationRepository.ok) {
-        return moderationRepository.response
-      }
-
-      const eligibleFeedbackIds = await resolveEligibleBatchFeedbackIds(
+      const result = await deps.feedbackRepository.bulkUpdateStatus!(
         batchResult.feedbackIds,
-        action,
-        managerResult.restaurantId,
-        moderationRepository.repo,
-      )
-
-      const result = await moderationRepository.repo.bulkUpdateStatus(
-        eligibleFeedbackIds,
         getModerationTargetStatus(action),
-        managerResult.restaurantId,
       )
 
       return c.json(result, 200)
@@ -437,9 +308,10 @@ export function makeFeedbackReviewRoutes(deps: {
       return managerResult.response
     }
 
+    const status = c.req.query('status')
     const items = await listFeedbackForManager(
       managerResult.restaurantId,
-      { status: c.req.query('status') },
+      typeof status === 'string' ? { status } : {},
       deps.feedbackRepository,
     )
 
@@ -453,26 +325,13 @@ export function makeFeedbackReviewRoutes(deps: {
       return managerResult.response
     }
 
-    const findById = deps.feedbackRepository.findById?.bind(
-      deps.feedbackRepository,
-    )
-
-    if (!findById) {
-      return toJsonErrorResponse(
-        jsonError(
-          c,
-          'NOT_IMPLEMENTED',
-          'Feedback detail is not implemented yet',
-          501,
-        ),
-      )
-    }
-
     const result = await getReviewFeedbackDetail(
       c.req.param('feedbackId'),
       managerResult.restaurantId,
       {
-        findById,
+        findById: deps.feedbackRepository.findById!.bind(
+          deps.feedbackRepository,
+        ),
       },
     )
 

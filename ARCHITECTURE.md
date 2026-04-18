@@ -1,6 +1,6 @@
 # Feedback Service ARCHITECTURE.md
-Version: 0.1.1
-Date: 2026-03-29
+Version: 0.1.2
+Date: 2026-04-03
 Language: TypeScript
 Framework: Hono 4.12.8 + Bun 1.3.11
 
@@ -11,6 +11,9 @@ feedback-service owns customer feedback submission, feedback lifecycle state, ma
 - Customer submission and manager review routes are live.
 - The order-projection consumer is started at boot (`src/index.ts` calls `startOrderProjectionConsumer` before `serve()`). Startup is fail-closed — failure exits the process. Eligibility reads wrap the projection in a try/catch that returns 503 `PROJECTION_UNAVAILABLE` if the projection store is unreachable.
 - `ARCHIVED` is not terminal. Canonical moderation allows `ARCHIVED -> READ` via explicit unarchive, and batch moderation must follow the same lifecycle rule.
+- Current auth middleware mounted on `/v1/*` is still a pass-through stub in `src/http/middleware/auth.ts`. That is implementation drift from the canonical Zitadel/JWKS boundary and must be corrected before owner or manager feedback surfaces are considered production-safe.
+- When feedback-service hardens auth, it must validate the same configured shared API project audience value used by analytics-service, requested via `urn:zitadel:iam:org:project:id:{projectId}:aud`, not a feedback-service-local audience or a hard-coded `cauppo-api` alias, or owner and manager single-bearer flows will break in the same way.
+- Until that middleware drift is fixed, feedback-service remains a separate follow-up blocker for full owner E2E even after the auth hotfix unblocks analytics-backed owner routes.
 
 ## 2. Technology Stack
 | Component | Library/Version | Purpose |
@@ -93,6 +96,7 @@ Feedback submission eligibility is projection-based in v0.1: feedback-service co
 - OWNER access is read-only and aggregate-first: organization rollups, restaurant rankings, trend summaries, and bounded restaurant-level drill-downs.
 - Owner-facing responses must not become a second moderation surface or expose mutation actions that duplicate manager responsibility.
 - `PATCH /v1/manager/feedback/{feedbackId}/unarchive` is the sole canonical way to restore `ARCHIVED -> READ`; archived feedback remains readable while archived and does not bypass manager-only moderation ownership.
+- Protected feedback routes are required to validate Zitadel issuer, JWKS, and the configured real project audience value for the shared frontend bearer before any ownership checks. user-service-local scoped bearer tokens, service-local frontend audiences such as `feedback-service`, or a hard-coded alias that does not match the emitted Zitadel project audience are non-canonical and must not be adopted as accepted formats.
 
 ## 5. Data Models
 ### Table: customer_feedback
@@ -157,6 +161,8 @@ Feedback submission eligibility is projection-based in v0.1: feedback-service co
 | Contract | bun test | tests/contract | Published event schemas and API contract assertions |
 | Smoke | bun test | tests/smoke.test.ts | Minimal boot and health-path coverage |
 
+Feedback-service verification rule: service-owned host-run suites load `envs/.env.test` when they need repo-root isolated-test provenance, and `CAUPPO_ENV_PROVENANCE=isolated-test` is the only approved local test provenance marker. Host-run versus compose-backed is an execution-mode choice, not a second test environment name.
+
 ### Task Mode Classification Guide
 | Scenario | Task Mode | Rationale |
 |---|---|---|
@@ -185,4 +191,4 @@ Feedback submission eligibility is projection-based in v0.1: feedback-service co
 | RABBITMQ_URL | Yes | RabbitMQ broker connection string |
 | REDIS_URL | Yes | Redis connection URL for health monitoring probe |
 | ZITADEL_ISSUER_URL | Yes | Zitadel OIDC issuer URL |
-| ZITADEL_AUDIENCE | Yes | Expected JWT audience |
+| ZITADEL_AUDIENCE | Yes | Expected real project audience value for the shared frontend bearer; configure the value Zitadel actually emits for the requested `urn:zitadel:iam:org:project:id:{projectId}:aud` scope rather than assuming the literal alias `cauppo-api` |

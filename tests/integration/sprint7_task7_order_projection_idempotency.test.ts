@@ -15,14 +15,26 @@ class FakeOrderProjectionRepository implements OrderProjectionRepository {
 
     // Mirror the current repository conflict semantics so the test reflects
     // the production projection behavior rather than a naive map replacement.
-    this.projections.set(projection.orderId, {
+    const nextProjection: OrderProjection = {
       orderId: projection.orderId,
       restaurantId: existing?.restaurantId ?? projection.restaurantId,
       customerId: projection.customerId,
       status: projection.status,
-      createdAt: existing?.createdAt ?? projection.createdAt,
-      updatedAt: projection.updatedAt ?? existing?.updatedAt,
-    })
+    }
+
+    const createdAt = existing?.createdAt ?? projection.createdAt
+
+    if (createdAt) {
+      nextProjection.createdAt = createdAt
+    }
+
+    const updatedAt = projection.updatedAt ?? existing?.updatedAt
+
+    if (updatedAt) {
+      nextProjection.updatedAt = updatedAt
+    }
+
+    this.projections.set(projection.orderId, nextProjection)
   }
 
   async findByOrderId(orderId: string): Promise<OrderProjection | null> {

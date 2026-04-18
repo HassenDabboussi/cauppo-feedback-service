@@ -1,0 +1,2 @@
+[test]
+preload = ["./tests/load-approved-test-env.ts"]
