@@ -1,1 +1,1 @@
-export { authMiddleware } from '../http/middleware/auth'
+export { authMiddleware, type AuthClaims } from '../http/middleware/auth'

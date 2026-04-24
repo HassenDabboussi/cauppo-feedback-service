@@ -49,9 +49,9 @@ function collectDeclaredSuiteCommands(
     return []
   }
 
-  const referencedScriptNames = [...command.matchAll(/bun run ([\w:-]+)/g)].map(
-    (match) => match[1],
-  ).filter((name): name is string => Boolean(name))
+  const referencedScriptNames = [...command.matchAll(/bun run ([\w:-]+)/g)]
+    .map((match) => match[1])
+    .filter((name): name is string => Boolean(name))
 
   return [
     command,
@@ -76,14 +76,20 @@ describe('feedback-service provenance wrapper red phase', () => {
           command,
         ),
     )
-    const provenanceAwareEntries = hostVerificationEntries.filter(([, command]) =>
-      /envs\/.env\.test|CAUPPO_TEST_ENV_APPROVED|CAUPPO_ENV_PROVENANCE/.test(command),
+    const provenanceAwareEntries = hostVerificationEntries.filter(
+      ([, command]) =>
+        /envs\/.env\.test|CAUPPO_TEST_ENV_APPROVED|CAUPPO_ENV_PROVENANCE/.test(
+          command,
+        ),
     )
-    const declaredSuiteIncludesTypeCheck = declaredSuiteCommands.some((command) =>
-      /bun run type-check|bunx tsc --noEmit/.test(command),
+    const declaredSuiteIncludesTypeCheck = declaredSuiteCommands.some(
+      (command) => /bun run type-check|bunx tsc --noEmit/.test(command),
     )
-    const declaredSuitePinsApprovedProvenance = declaredSuiteCommands.some((command) =>
-      /envs\/.env\.test|CAUPPO_TEST_ENV_APPROVED|CAUPPO_ENV_PROVENANCE/.test(command),
+    const declaredSuitePinsApprovedProvenance = declaredSuiteCommands.some(
+      (command) =>
+        /envs\/.env\.test|CAUPPO_TEST_ENV_APPROVED|CAUPPO_ENV_PROVENANCE/.test(
+          command,
+        ),
     )
     const tsconfigSupportsStrictTypeCheck =
       tsconfig.compilerOptions?.strict === true &&
@@ -118,7 +124,9 @@ describe('feedback-service provenance wrapper red phase', () => {
     }
 
     if (!typeCheckScript) {
-      failures.push('package.json does not declare a reusable `type-check` script.')
+      failures.push(
+        'package.json does not declare a reusable `type-check` script.',
+      )
     }
 
     if (!tsconfigSupportsStrictTypeCheck) {

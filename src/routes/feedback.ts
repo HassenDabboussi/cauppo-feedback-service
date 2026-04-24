@@ -10,19 +10,8 @@ import {
 } from '../domains/feedback/submit-feedback'
 import type { FeedbackPublisher } from '../events/publish-feedback-submitted'
 import { jsonError } from '../http/errors'
+import type { AuthClaims } from '../middleware/auth'
 import type { FeedbackRepository } from '../persistence/feedback-repository'
-
-export type AuthClaims = {
-  sub: string
-  role: string
-  restaurantId: string | null
-}
-
-declare module 'hono' {
-  interface ContextVariableMap {
-    auth: AuthClaims
-  }
-}
 
 type FeedbackRouteEnv = {
   Variables: {

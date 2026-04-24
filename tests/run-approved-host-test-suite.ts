@@ -27,16 +27,20 @@ function assertApprovedHostEnvPath(envPathArgument: string | undefined) {
   }
 
   const normalizedArgument = normalizePath(envPathArgument)
-  const normalizedApprovedRelativePath = normalizePath(isolatedTestEnvRelativePath)
+  const normalizedApprovedRelativePath = normalizePath(
+    isolatedTestEnvRelativePath,
+  )
   const normalizedApprovedAbsolutePath = normalizePath(
     path.resolve(repoRoot, isolatedTestEnvRelativePath),
   )
-  const normalizedResolvedArgument = normalizePath(path.resolve(repoRoot, envPathArgument))
+  const normalizedResolvedArgument = normalizePath(
+    path.resolve(repoRoot, envPathArgument),
+  )
 
   if (
-    normalizedArgument !== normalizedApprovedRelativePath
-    && normalizedArgument !== normalizedApprovedAbsolutePath
-    && normalizedResolvedArgument !== normalizedApprovedAbsolutePath
+    normalizedArgument !== normalizedApprovedRelativePath &&
+    normalizedArgument !== normalizedApprovedAbsolutePath &&
+    normalizedResolvedArgument !== normalizedApprovedAbsolutePath
   ) {
     throw new Error(
       `Isolated-test host-run verification must consume ${isolatedTestEnvRelativePath}; received ${envPathArgument}.`,
@@ -48,7 +52,8 @@ const [, , envPathArgument, ...testArgs] = process.argv
 
 assertApprovedHostEnvPath(envPathArgument)
 
-const effectiveTestArgs = testArgs.length > 0 ? testArgs : isolatedTestHostRunSuiteTestFiles
+const effectiveTestArgs =
+  testArgs.length > 0 ? testArgs : isolatedTestHostRunSuiteTestFiles
 
 const result = spawnSync(bunExecutable, ['test', ...effectiveTestArgs], {
   cwd: feedbackServiceRoot,

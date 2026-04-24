@@ -26,7 +26,9 @@ const envMappings = {
 
 function parseDotEnv(envFilePath: string) {
   if (!fs.existsSync(envFilePath)) {
-    throw new Error(`Isolated-test feedback-service env file not found: ${envFilePath}`)
+    throw new Error(
+      `Isolated-test feedback-service env file not found: ${envFilePath}`,
+    )
   }
 
   const entries: Record<string, string> = {}
@@ -61,7 +63,11 @@ function parseDotEnv(envFilePath: string) {
   return entries
 }
 
-function expectValue(entries: Record<string, string>, key: string, expected: string) {
+function expectValue(
+  entries: Record<string, string>,
+  key: string,
+  expected: string,
+) {
   if (entries[key] !== expected) {
     throw new Error(
       `Isolated-test feedback-service env must declare ${key}=${expected}, received ${entries[key] ?? '<missing>'}`,
@@ -100,7 +106,9 @@ for (const [runtimeKey, sourceKey] of Object.entries(envMappings)) {
   const sourceValue = entries[sourceKey]
 
   if (!sourceValue) {
-    throw new Error(`Isolated-test feedback-service env is missing ${sourceKey}`)
+    throw new Error(
+      `Isolated-test feedback-service env is missing ${sourceKey}`,
+    )
   }
 
   applyEnvValue(runtimeKey, sourceValue)

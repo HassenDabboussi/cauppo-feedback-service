@@ -36,7 +36,7 @@ export const jsonError = (
     error: {
       code,
       message,
-      ...(details ? { details } : {}),
+      details: details ?? [],
     },
     traceId: getTraceId(context),
     timestamp: new Date().toISOString(),

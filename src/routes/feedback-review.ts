@@ -14,8 +14,8 @@ import {
   moderateFeedback,
 } from '../domains/feedback/moderate-feedback'
 import { jsonError } from '../http/errors'
+import type { AuthClaims } from '../middleware/auth'
 import type { FeedbackRepository } from '../persistence/feedback-repository'
-import type { AuthClaims } from './feedback'
 
 type FeedbackReviewRouteEnv = {
   Variables: {
@@ -231,6 +231,31 @@ const requireManagerContext = (
   }
 }
 
+const requireFeedbackReviewMethod = <T>(
+  context: Pick<Context, 'get' | 'req'>,
+  method: T | undefined,
+  capability: string,
+): { ok: true; method: T } | { ok: false; response: Response } => {
+  if (!method) {
+    return {
+      ok: false,
+      response: toJsonErrorResponse(
+        jsonError(
+          context,
+          'INTERNAL_ERROR',
+          `${capability} is unavailable`,
+          500,
+        ),
+      ),
+    }
+  }
+
+  return {
+    ok: true,
+    method,
+  }
+}
+
 export function makeFeedbackReviewRoutes(deps: {
   feedbackRepository: Pick<FeedbackRepository, 'listByRestaurant' | 'listAll'> &
     Partial<
@@ -247,6 +272,26 @@ export function makeFeedbackReviewRoutes(deps: {
         return managerResult.response
       }
 
+      const findByIdResult = requireFeedbackReviewMethod(
+        c,
+        deps.feedbackRepository.findById,
+        'Feedback moderation lookup',
+      )
+
+      if (!findByIdResult.ok) {
+        return findByIdResult.response
+      }
+
+      const updateStatusResult = requireFeedbackReviewMethod(
+        c,
+        deps.feedbackRepository.updateStatus,
+        'Feedback moderation updates',
+      )
+
+      if (!updateStatusResult.ok) {
+        return updateStatusResult.response
+      }
+
       const feedbackId = c.req.param('feedbackId') ?? ''
 
       const result = await moderateFeedback(
@@ -254,12 +299,8 @@ export function makeFeedbackReviewRoutes(deps: {
         action,
         managerResult.restaurantId,
         {
-          findById: deps.feedbackRepository.findById!.bind(
-            deps.feedbackRepository,
-          ),
-          updateStatus: deps.feedbackRepository.updateStatus!.bind(
-            deps.feedbackRepository,
-          ),
+          findById: findByIdResult.method.bind(deps.feedbackRepository),
+          updateStatus: updateStatusResult.method.bind(deps.feedbackRepository),
         },
       )
 
@@ -293,7 +334,17 @@ export function makeFeedbackReviewRoutes(deps: {
         return batchResult.response
       }
 
-      const result = await deps.feedbackRepository.bulkUpdateStatus!(
+      const bulkUpdateStatusResult = requireFeedbackReviewMethod(
+        c,
+        deps.feedbackRepository.bulkUpdateStatus,
+        'Feedback batch moderation',
+      )
+
+      if (!bulkUpdateStatusResult.ok) {
+        return bulkUpdateStatusResult.response
+      }
+
+      const result = await bulkUpdateStatusResult.method(
         batchResult.feedbackIds,
         getModerationTargetStatus(action),
       )
@@ -325,13 +376,21 @@ export function makeFeedbackReviewRoutes(deps: {
       return managerResult.response
     }
 
+    const findByIdResult = requireFeedbackReviewMethod(
+      c,
+      deps.feedbackRepository.findById,
+      'Feedback detail lookup',
+    )
+
+    if (!findByIdResult.ok) {
+      return findByIdResult.response
+    }
+
     const result = await getReviewFeedbackDetail(
       c.req.param('feedbackId'),
       managerResult.restaurantId,
       {
-        findById: deps.feedbackRepository.findById!.bind(
-          deps.feedbackRepository,
-        ),
+        findById: findByIdResult.method.bind(deps.feedbackRepository),
       },
     )
 
