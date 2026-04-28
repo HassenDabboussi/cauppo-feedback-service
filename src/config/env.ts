@@ -13,10 +13,7 @@ const urlString = z.string().min(1).refine(isUrl, {
   message: 'must be a valid URL',
 })
 
-const booleanString = z
-  .enum(['true', 'false'])
-  .default('false')
-  .transform((value) => value === 'true')
+const protectedRestRuntimeMode = 'active-role-only' as const
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3002),
@@ -35,7 +32,6 @@ const envSchema = z.object({
   ZITADEL_AUDIENCE: z.string().min(1).default('feedback-service'),
   JWT_AUDIENCE: z.string().min(1).default('feedback-service'),
   ZITADEL_CLIENT_ID: z.string().min(1),
-  ACTIVE_ROLE_PROOF_ONLY_ENABLED: booleanString,
 })
 
 type EnvConfig = z.infer<typeof envSchema>
@@ -54,7 +50,6 @@ const fallbackEnv: Record<keyof EnvConfig, string | number> = {
   ZITADEL_AUDIENCE: 'feedback-service',
   JWT_AUDIENCE: 'feedback-service',
   ZITADEL_CLIENT_ID: 'placeholder-client-id',
-  ACTIVE_ROLE_PROOF_ONLY_ENABLED: 'false',
 }
 
 const approvedTestProvenance = 'isolated-test' as const

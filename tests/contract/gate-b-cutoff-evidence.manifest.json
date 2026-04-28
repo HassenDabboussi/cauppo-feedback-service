@@ -1,0 +1,14 @@
+{
+  "kind": "cauppo-gate-b-evidence-slice",
+  "serviceKey": "feedbackService",
+  "surfaceKeys": [
+    "POST /v1/feedback",
+    "GET /v1/manager/feedback",
+    "PATCH /v1/manager/feedback/{feedbackId}/read",
+    "GET /v1/owner/feedback"
+  ],
+  "notes": [
+    "feedback-service evidence stays limited to the migrated feedback routes covered by the TS Gate B certification tests.",
+    "The slice inventory is packaging-only and keeps cutover authorization disabled."
+  ]
+}

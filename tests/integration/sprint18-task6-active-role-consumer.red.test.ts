@@ -14,6 +14,7 @@ process.env.ZITADEL_SHARED_PROJECT_AUDIENCE = 'feedback-shared-audience'
 process.env.USER_SERVICE_URL = 'http://user-service.local'
 process.env.USER_SERVICE_BASE_URL = 'http://user-service.local'
 process.env.USER_SERVICE_INTERNAL_URL = 'http://user-service.local'
+process.env.CAUPPO_ACTIVE_ROLE_GATE_A_MODE = 'dual'
 process.env.ACTIVE_ROLE_PROOF_ONLY_ENABLED = 'false'
 
 type JoseVerifyOptions = {
@@ -66,6 +67,7 @@ const originalFetch = globalThis.fetch
 
 let nextPayload: Record<string, unknown> | null = null
 let nextIntrospectionResponse: ActiveRoleIntrospectionResponse | null = null
+let shouldRejectToken = false
 
 mock.module('jose', () => ({
   createRemoteJWKSet: (url: URL) => ({ url: url.toString() }),
@@ -75,6 +77,10 @@ mock.module('jose', () => ({
     options: JoseVerifyOptions,
   ) => {
     jwtVerifyCalls.push({ token, options })
+
+    if (shouldRejectToken) {
+      throw new Error('invalid token')
+    }
 
     return {
       payload: nextPayload ?? {},
@@ -188,6 +194,14 @@ const disableProofOnlyIngress = () => {
   process.env.ACTIVE_ROLE_PROOF_ONLY_ENABLED = 'false'
 }
 
+const enableLegacyOnlyGateMode = () => {
+  process.env.CAUPPO_ACTIVE_ROLE_GATE_A_MODE = 'legacy-only'
+}
+
+const disableLegacyOnlyGateMode = () => {
+  process.env.CAUPPO_ACTIVE_ROLE_GATE_A_MODE = 'dual'
+}
+
 const expectActiveRoleIntrospectionAttempt = (subject: string) => {
   expect(fetchCalls).toHaveLength(1)
 
@@ -219,10 +233,11 @@ const expectActiveRoleIntrospectionAttempt = (subject: string) => {
   expect(body.clientId).toBe('cauppo-web-pkce')
 }
 
-describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consumer contract', () => {
+describe('Sprint 19 Task 4.4: feedback-service live dual-mode REST consumer contract', () => {
   beforeEach(() => {
     jwtVerifyCalls.length = 0
     fetchCalls.length = 0
+    shouldRejectToken = false
     nextPayload = {
       iss: 'https://auth.example.com',
       sub: 'user-1',
@@ -251,10 +266,11 @@ describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consum
 
   afterEach(() => {
     disableProofOnlyIngress()
+    disableLegacyOnlyGateMode()
     globalThis.fetch = originalFetch
   })
 
-  it('fails closed when the active-role header is sent outside the proof-only boundary', async () => {
+  it('keeps non-allowlisted /v1 active-role ingress behind the proof-only boundary', async () => {
     nextPayload = {
       iss: 'https://auth.example.com',
       sub: 'customer-legacy-2',
@@ -262,27 +278,12 @@ describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consum
       restaurantId: 'rest-legacy-2',
     }
 
-    const response = await buildApp({
-      orderProjectionSeed: [
-        {
-          orderId: 'ord-legacy-2',
-          customerId: 'customer-legacy-2',
-          restaurantId: 'rest-legacy-2',
-          status: 'SERVED',
-        },
-      ],
-    }).request('/v1/feedback', {
-      method: 'POST',
+    const response = await buildApp().request('/v1/proof-lane-preview', {
+      method: 'GET',
       headers: {
         Authorization: 'Bearer legacy-customer-token',
-        'Content-Type': 'application/json',
         'X-Cauppo-Active-Role': 'ars-feedback-123',
       },
-      body: JSON.stringify({
-        orderId: 'ord-legacy-2',
-        content: 'Should stay behind the proof-only boundary',
-        rating: 4,
-      }),
     })
 
     expect(response.status).toBe(403)
@@ -296,8 +297,36 @@ describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consum
     expect(fetchCalls).toHaveLength(0)
   })
 
-  it('routes customer submission through active-role introspection instead of bearer role claims', async () => {
-    enableProofOnlyIngress()
+  it('verifies the shared bearer before active-role resolution on the live allowlist', async () => {
+    shouldRejectToken = true
+
+    const response = await buildApp().request('/v1/owner/feedback', {
+      headers: {
+        Authorization: 'Bearer invalid-owner-token',
+        'X-Cauppo-Active-Role': 'ars-feedback-123',
+      },
+    })
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: 'UNAUTHORIZED',
+        message: 'Invalid or expired access token',
+      },
+    })
+    expect(jwtVerifyCalls).toEqual([
+      {
+        token: 'invalid-owner-token',
+        options: {
+          issuer: 'https://auth.example.com',
+          audience: 'feedback-shared-audience',
+        },
+      },
+    ])
+    expect(fetchCalls).toHaveLength(0)
+  })
+
+  it('routes customer submission through active-role introspection on the live dual-mode allowlist', async () => {
 
     nextPayload = {
       iss: 'https://auth.example.com',
@@ -342,7 +371,49 @@ describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consum
     expectActiveRoleIntrospectionAttempt('customer-1')
   })
 
-  it('preserves legacy-only bearer role consumption when no active-role header is present', async () => {
+  it('fails closed when a protected feedback route omits the active-role header in dual mode', async () => {
+    nextPayload = {
+      iss: 'https://auth.example.com',
+      sub: 'customer-legacy-1',
+      role: 'CUSTOMER',
+      restaurantId: 'rest-legacy-1',
+    }
+
+    const response = await buildApp({
+      orderProjectionSeed: [
+        {
+          orderId: 'ord-legacy-1',
+          customerId: 'customer-legacy-1',
+          restaurantId: 'rest-legacy-1',
+          status: 'SERVED',
+        },
+      ],
+    }).request('/v1/feedback', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer legacy-customer-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        orderId: 'ord-legacy-1',
+        content: 'Still works in legacy-only mode',
+        rating: 4,
+      }),
+    })
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: 'FORBIDDEN',
+        message: 'Active-role session header is required for this protected route',
+      },
+    })
+    expect(fetchCalls).toHaveLength(0)
+  })
+
+  it('preserves rollback-safe legacy-only fallback when the shared gate mode is rolled back', async () => {
+    enableLegacyOnlyGateMode()
+
     nextPayload = {
       iss: 'https://auth.example.com',
       sub: 'customer-legacy-1',
@@ -376,8 +447,40 @@ describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consum
     expect(fetchCalls).toHaveLength(0)
   })
 
-  it('routes manager moderation through active-role introspection instead of bearer role claims', async () => {
-    enableProofOnlyIngress()
+  it('fails closed when legacy bearer claims and the active-role session disagree', async () => {
+    nextPayload = {
+      iss: 'https://auth.example.com',
+      sub: 'owner-1',
+      role: 'OWNER',
+      contextId: 'org-legacy-1',
+      contextType: 'ORGANIZATION',
+      sid: 'sid-feedback-123',
+      client_id: 'cauppo-web-pkce',
+    }
+    nextIntrospectionResponse = createIntrospectionResponse({
+      role: 'MANAGER',
+      contextId: 'rest-1',
+      contextType: 'RESTAURANT',
+    })
+
+    const response = await buildApp().request('/v1/owner/feedback', {
+      headers: {
+        Authorization: 'Bearer owner-token',
+        'X-Cauppo-Active-Role': 'ars-feedback-123',
+      },
+    })
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: 'FORBIDDEN',
+        message: 'Bearer role context does not match the active-role session',
+      },
+    })
+    expectActiveRoleIntrospectionAttempt('owner-1')
+  })
+
+  it('routes manager moderation through active-role introspection on the live dual-mode allowlist', async () => {
 
     nextPayload = {
       iss: 'https://auth.example.com',
@@ -416,8 +519,7 @@ describe('Sprint 18 Task 6.1 red phase: feedback-service active-role REST consum
     expectActiveRoleIntrospectionAttempt('manager-1')
   })
 
-  it('routes owner read-only feedback through active-role introspection instead of bearer role claims', async () => {
-    enableProofOnlyIngress()
+  it('routes owner read-only feedback through active-role introspection on the live dual-mode allowlist', async () => {
 
     nextPayload = {
       iss: 'https://auth.example.com',

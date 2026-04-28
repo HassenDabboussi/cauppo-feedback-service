@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 
 process.env.ZITADEL_ISSUER = 'http://feedback-service.local'
 process.env.ZITADEL_ISSUER_URL = 'http://feedback-service.local'
@@ -22,6 +22,12 @@ const jwtVerifyCalls: Array<{
 
 let nextPayload: Record<string, unknown> | null = null
 let shouldRejectToken = false
+const originalFetch = globalThis.fetch
+const introspectionRequests: Array<{
+  headers: Record<string, string>
+  body: Record<string, unknown>
+}> = []
+let nextIntrospectionPayload: Record<string, unknown> | null = null
 
 mock.module('jose', () => ({
   createRemoteJWKSet: (url: URL) => ({ url: url.toString() }),
@@ -86,19 +92,45 @@ const buildApp = () =>
 describe('owner feedback auth middleware', () => {
   beforeEach(() => {
     jwtVerifyCalls.length = 0
+    introspectionRequests.length = 0
     shouldRejectToken = false
     nextPayload = {
       sub: 'owner-1',
+      client_id: 'frontend-client',
+    }
+    nextIntrospectionPayload = {
+      activeRoleSessionRef: 'ars-owner-1',
+      roleId: 'role-owner-1',
       role: 'OWNER',
       contextId: 'org-1',
       contextType: 'ORGANIZATION',
+      contextName: 'Owner Org',
+      sessionVersion: 1,
+      idleExpiresAt: '2026-04-26T18:00:00.000Z',
+      absoluteExpiresAt: '2026-05-03T10:00:00.000Z',
     }
+    globalThis.fetch = (async (_input, init) => {
+      introspectionRequests.push({
+        headers: Object.fromEntries(new Headers(init?.headers).entries()),
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      })
+
+      return new Response(JSON.stringify(nextIntrospectionPayload), {
+        status: nextIntrospectionPayload ? 200 : 403,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as typeof fetch
   })
 
-  it('accepts the canonical owner bearer for GET /v1/owner/feedback', async () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
+
+  it('accepts an identity-only owner bearer plus active-role carrier for GET /v1/owner/feedback', async () => {
     const response = await buildApp().request('/v1/owner/feedback', {
       headers: {
         Authorization: 'Bearer owner-token',
+        'X-Cauppo-Active-Role': 'ars-owner-1',
       },
     })
 
@@ -112,6 +144,18 @@ describe('owner feedback auth middleware', () => {
       },
     ])
     expect(response.status).toBe(200)
+    expect(introspectionRequests).toEqual([
+      {
+        headers: expect.objectContaining({
+          'x-cauppo-active-role': 'ars-owner-1',
+          'x-cauppo-internal-service': 'feedback-service',
+        }),
+        body: {
+          issuer: 'https://auth.example.com',
+          subject: 'owner-1',
+        },
+      },
+    ])
     expect(await response.json()).toEqual({
       total: 0,
       items: [],
@@ -122,14 +166,24 @@ describe('owner feedback auth middleware', () => {
   it('keeps owner authorization strict for valid non-owner bearers', async () => {
     nextPayload = {
       sub: 'manager-1',
+      client_id: 'frontend-client',
+    }
+    nextIntrospectionPayload = {
+      activeRoleSessionRef: 'ars-manager-1',
+      roleId: 'role-manager-1',
       role: 'MANAGER',
       contextId: 'rest-1',
       contextType: 'RESTAURANT',
+      contextName: 'Manager Restaurant',
+      sessionVersion: 1,
+      idleExpiresAt: '2026-04-26T18:00:00.000Z',
+      absoluteExpiresAt: '2026-05-03T10:00:00.000Z',
     }
 
     const response = await buildApp().request('/v1/owner/feedback', {
       headers: {
         Authorization: 'Bearer manager-token',
+        'X-Cauppo-Active-Role': 'ars-manager-1',
       },
     })
 
@@ -150,6 +204,7 @@ describe('owner feedback auth middleware', () => {
     const response = await buildApp().request('/v1/owner/feedback', {
       headers: {
         Authorization: 'Bearer invalid-owner-token',
+        'X-Cauppo-Active-Role': 'ars-owner-1',
       },
     })
 

@@ -44,7 +44,6 @@ type VerifiedAccessToken = {
   issuer: string
   zitadelSessionId: string | null
   clientId: string | null
-  legacyClaims: AuthClaims | null
 }
 
 declare module 'hono' {
@@ -95,12 +94,6 @@ const resolveUserServiceBaseUrl = () =>
     'http://user-service:3001',
   )
 
-const isActiveRoleProofOnlyEnabled = () =>
-  readRuntimeValue(
-    ['CAUPPO_ACTIVE_ROLE_PROOF_ONLY_ENABLED', 'ACTIVE_ROLE_PROOF_ONLY_ENABLED'],
-    config.ACTIVE_ROLE_PROOF_ONLY_ENABLED ? 'true' : 'false',
-  ) === 'true'
-
 const getZitadelJwks = (jwksUrl: string) => {
   const cachedJwks = jwksCache.get(jwksUrl)
 
@@ -123,84 +116,6 @@ const parseBearerToken = (authorizationHeader?: string): string | null => {
   const token = match?.[1]?.trim()
 
   return token && token.length > 0 ? token : null
-}
-
-const deriveRestaurantId = (payload: Record<string, unknown>) => {
-  if (typeof payload.restaurantId === 'string' && payload.restaurantId.trim()) {
-    return payload.restaurantId.trim()
-  }
-
-  if (payload.restaurantId === null) {
-    return null
-  }
-
-  if (
-    payload.contextType === 'RESTAURANT' &&
-    typeof payload.contextId === 'string' &&
-    payload.contextId.trim()
-  ) {
-    return payload.contextId.trim()
-  }
-
-  return null
-}
-
-const buildContextId = (payload: Record<string, unknown>) => {
-  if (typeof payload.contextId === 'string' && payload.contextId.trim()) {
-    return payload.contextId.trim()
-  }
-
-  return null
-}
-
-const buildContextType = (payload: Record<string, unknown>) => {
-  const parsedContextType = contextTypeSchema.safeParse(payload.contextType)
-
-  return parsedContextType.success ? parsedContextType.data : null
-}
-
-const buildContextName = (payload: Record<string, unknown>) => {
-  if (typeof payload.contextName === 'string' && payload.contextName.trim()) {
-    return payload.contextName.trim()
-  }
-
-  return null
-}
-
-const buildRoleId = (payload: Record<string, unknown>) => {
-  if (typeof payload.roleId === 'string' && payload.roleId.trim()) {
-    return payload.roleId.trim()
-  }
-
-  return null
-}
-
-const toLegacyAuthClaims = (
-  payload: Record<string, unknown>,
-): AuthClaims | null => {
-  const parsedRole = roleSchema.safeParse(payload.role)
-
-  if (
-    !parsedRole.success ||
-    typeof payload.sub !== 'string' ||
-    !payload.sub.trim()
-  ) {
-    return null
-  }
-
-  const contextId = buildContextId(payload)
-  const contextType = buildContextType(payload)
-
-  return {
-    sub: payload.sub.trim(),
-    roleId: buildRoleId(payload),
-    role: parsedRole.data,
-    restaurantId: deriveRestaurantId(payload),
-    contextId,
-    contextType,
-    contextName: buildContextName(payload),
-    activeRoleSessionRef: null,
-  }
 }
 
 const parseActiveRoleSessionRef = (headerValue?: string) => {
@@ -261,7 +176,6 @@ const verifyAccessToken = async (token: string) => {
         typeof payload.client_id === 'string' && payload.client_id.trim()
           ? payload.client_id.trim()
           : null,
-      legacyClaims: toLegacyAuthClaims(payload),
     } satisfies VerifiedAccessToken
   } catch {
     return null
@@ -289,15 +203,21 @@ const resolveActiveRoleClaims = async (
       headers.set('x-trace-id', traceId.trim())
     }
 
+    const body = {
+      issuer: verifiedAccessToken.issuer,
+      subject: verifiedAccessToken.subject,
+      ...(verifiedAccessToken.zitadelSessionId && verifiedAccessToken.clientId
+        ? {
+            zitadelSessionId: verifiedAccessToken.zitadelSessionId,
+            clientId: verifiedAccessToken.clientId,
+          }
+        : {}),
+    }
+
     const response = await fetch(endpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        issuer: verifiedAccessToken.issuer,
-        subject: verifiedAccessToken.subject,
-        zitadelSessionId: verifiedAccessToken.zitadelSessionId,
-        clientId: verifiedAccessToken.clientId,
-      }),
+      body: JSON.stringify(body),
     })
 
     if (!response.ok) {
@@ -330,38 +250,6 @@ const resolveActiveRoleClaims = async (
   }
 }
 
-const matchesResolvedAuthClaims = (
-  legacyClaims: AuthClaims,
-  resolvedClaims: AuthClaims,
-) => {
-  if (legacyClaims.role !== resolvedClaims.role) {
-    return false
-  }
-
-  if (
-    legacyClaims.restaurantId &&
-    legacyClaims.restaurantId !== resolvedClaims.restaurantId
-  ) {
-    return false
-  }
-
-  if (
-    legacyClaims.contextId &&
-    legacyClaims.contextId !== resolvedClaims.contextId
-  ) {
-    return false
-  }
-
-  if (
-    legacyClaims.contextType &&
-    legacyClaims.contextType !== resolvedClaims.contextType
-  ) {
-    return false
-  }
-
-  return true
-}
-
 export const authMiddleware: MiddlewareHandler = async (context, next) => {
   const accessToken = parseBearerToken(context.req.header('authorization'))
 
@@ -378,55 +266,24 @@ export const authMiddleware: MiddlewareHandler = async (context, next) => {
   const activeRoleSessionRef = parseActiveRoleSessionRef(
     context.req.header('x-cauppo-active-role'),
   )
-
-  if (activeRoleSessionRef) {
-    if (!isActiveRoleProofOnlyEnabled()) {
-      return forbiddenResponse(
-        context,
-        'Active-role public ingress is proof-only and disabled for this runtime',
-      )
-    }
-
-    if (!claims.zitadelSessionId || !claims.clientId) {
-      return unauthorizedResponse(
-        context,
-        'Active-role resolution requires session-bound bearer claims',
-      )
-    }
-
-    const resolvedClaims = await resolveActiveRoleClaims(
+  if (!activeRoleSessionRef) {
+    return forbiddenResponse(
       context,
-      claims,
-      activeRoleSessionRef,
-    )
-
-    if (!resolvedClaims) {
-      return forbiddenResponse(context, 'Unable to resolve active-role session')
-    }
-
-    if (
-      claims.legacyClaims &&
-      !matchesResolvedAuthClaims(claims.legacyClaims, resolvedClaims)
-    ) {
-      return forbiddenResponse(
-        context,
-        'Bearer role context does not match the active-role session',
-      )
-    }
-
-    context.set('auth', resolvedClaims)
-    await next()
-    return undefined
-  }
-
-  if (!claims.legacyClaims) {
-    return unauthorizedResponse(
-      context,
-      'Active-role session is required for this token',
+      'Active-role session header is required for this protected route',
     )
   }
 
-  context.set('auth', claims.legacyClaims)
+  const resolvedClaims = await resolveActiveRoleClaims(
+    context,
+    claims,
+    activeRoleSessionRef,
+  )
+
+  if (!resolvedClaims) {
+    return forbiddenResponse(context, 'Unable to resolve active-role session')
+  }
+
+  context.set('auth', resolvedClaims)
   await next()
   return undefined
 }

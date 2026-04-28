@@ -1,20 +1,20 @@
 # Feedback Service ARCHITECTURE.md
-Version: 0.1.2
-Date: 2026-04-03
+Version: 0.1.3
+Date: 2026-04-25
 Language: TypeScript
 Framework: Hono 4.12.8 + Bun 1.3.11
 
 ## 1. Service Responsibility
 feedback-service owns customer feedback submission, feedback lifecycle state, manager moderation workflows, and owner read-only oversight surfaces built from that data. It does not own orders, customers, or restaurants, and it never reaches across service databases directly. Realtime delivery is delegated to notification-service and analytical projection is delegated to analytics-service.
 
-### Runtime Status (2026-03-31)
+### Runtime Status (2026-04-25)
 - Customer submission and manager review routes are live.
 - The order-projection consumer is started at boot (`src/index.ts` calls `startOrderProjectionConsumer` before `serve()`). Startup is fail-closed — failure exits the process. Eligibility reads wrap the projection in a try/catch that returns 503 `PROJECTION_UNAVAILABLE` if the projection store is unreachable.
 - `ARCHIVED` is not terminal. Canonical moderation allows `ARCHIVED -> READ` via explicit unarchive, and batch moderation must follow the same lifecycle rule.
-- Current auth middleware mounted on `/v1/*` is still a pass-through stub in `src/http/middleware/auth.ts`. That is implementation drift from the canonical Zitadel/JWKS boundary and must be corrected before owner or manager feedback surfaces are considered production-safe.
+- Auth middleware mounted on `/v1/*` now enforces the canonical shared Zitadel issuer, JWKS, and shared project audience boundary before any active-role resolution. Migrated protected REST routes are active-role-only and fail closed when the browser omits `X-Cauppo-Active-Role` or when introspection cannot prove the bound session.
 - When feedback-service hardens auth, it must validate the same configured shared API project audience value used by analytics-service, requested via `urn:zitadel:iam:org:project:id:{projectId}:aud`, not a feedback-service-local audience or a hard-coded `cauppo-api` alias, or owner and manager single-bearer flows will break in the same way.
-- Until that middleware drift is fixed, feedback-service remains a separate follow-up blocker for full owner E2E even after the auth hotfix unblocks analytics-backed owner routes.
-- Sprint 18 active-role ingress remains proof-only in feedback-service. Protected routes stay `legacy-only` by default, and browser-supplied `X-Cauppo-Active-Role` must fail closed unless an explicit proof-only runtime gate is enabled for the approved lane.
+- The Sprint 17 auth-blocker for owner or manager protected REST is closed for lane B: feedback-service now verifies the shared bearer before active-role introspection and fails closed on active-role mismatch.
+- Sprint 19 Task 8 retires the temporary allowlist and the legacy bearer fallback on protected REST. Browser-supplied `X-Cauppo-Active-Role` is required after bearer verification on these protected `/v1/*` routes, and mismatches fail closed through user-service introspection.
 
 ## 2. Technology Stack
 | Component | Library/Version | Purpose |
@@ -98,7 +98,7 @@ Feedback submission eligibility is projection-based in v0.1: feedback-service co
 - Owner-facing responses must not become a second moderation surface or expose mutation actions that duplicate manager responsibility.
 - `PATCH /v1/manager/feedback/{feedbackId}/unarchive` is the sole canonical way to restore `ARCHIVED -> READ`; archived feedback remains readable while archived and does not bypass manager-only moderation ownership.
 - Protected feedback routes are required to validate Zitadel issuer, JWKS, and the configured real project audience value for the shared frontend bearer before any ownership checks. user-service-local scoped bearer tokens, service-local frontend audiences such as `feedback-service`, or a hard-coded alias that does not match the emitted Zitadel project audience are non-canonical and must not be adopted as accepted formats.
-- While the live runtime remains `legacy-only`, protected feedback routes must reject browser-supplied `X-Cauppo-Active-Role` unless `ACTIVE_ROLE_PROOF_ONLY_ENABLED=true` or `CAUPPO_ACTIVE_ROLE_PROOF_ONLY_ENABLED=true` is explicitly set for an approved proof lane. When that proof-only gate is enabled, active-role resolution keeps the existing fail-closed introspection and mismatch checks.
+- Protected feedback routes now run active-role-only: a verified bearer plus `X-Cauppo-Active-Role` resolves through user-service introspection with fail-closed mismatch and missing-header handling.
 
 ## 5. Data Models
 ### Table: customer_feedback
@@ -194,4 +194,3 @@ Feedback-service verification rule: service-owned host-run suites load `envs/.en
 | REDIS_URL | Yes | Redis connection URL for health monitoring probe |
 | ZITADEL_ISSUER_URL | Yes | Zitadel OIDC issuer URL |
 | ZITADEL_AUDIENCE | Yes | Expected real project audience value for the shared frontend bearer; configure the value Zitadel actually emits for the requested `urn:zitadel:iam:org:project:id:{projectId}:aud` scope rather than assuming the literal alias `cauppo-api` |
-| ACTIVE_ROLE_PROOF_ONLY_ENABLED | No | Defaults to `false`. Must be enabled explicitly, or via `CAUPPO_ACTIVE_ROLE_PROOF_ONLY_ENABLED=true`, before feedback-service accepts browser-supplied `X-Cauppo-Active-Role` on protected routes for an approved proof-only lane |
