@@ -9,6 +9,11 @@ type StoredOrderProjection = {
   restaurantId: string | undefined
   customerId: string | undefined
   status: string | undefined
+  tableNumber: string | null | undefined
+  totalPrice: number | null | undefined
+  itemCount: number | null | undefined
+  acceptedById: string | null | undefined
+  servedAt: Date | null | undefined
   createdAt: Date | undefined
   updatedAt: Date | undefined
 }
@@ -27,6 +32,11 @@ class FakeOrderProjectionRepository {
       restaurantId: projection.restaurantId ?? existing?.restaurantId,
       customerId: existing?.customerId ?? projection.customerId,
       status: projection.status,
+      tableNumber: projection.tableNumber ?? existing?.tableNumber,
+      totalPrice: projection.totalPrice ?? existing?.totalPrice,
+      itemCount: projection.itemCount ?? existing?.itemCount,
+      acceptedById: projection.acceptedById ?? existing?.acceptedById,
+      servedAt: projection.servedAt ?? existing?.servedAt,
       createdAt: existing?.createdAt ?? projection.createdAt,
       updatedAt: projection.updatedAt ?? existing?.updatedAt,
     })
@@ -185,12 +195,15 @@ describe('startOrderProjectionConsumer CDC contract', () => {
     expect(storedProjection?.orderId).toBe('order-1')
     expect(storedProjection?.customerId).toBe('cust-1')
     expect(storedProjection?.restaurantId).toBe('rest-1')
+    expect(storedProjection?.tableNumber).toBe('T1')
+    expect(storedProjection?.totalPrice).toBe(25.5)
+    expect(storedProjection?.itemCount).toBe(2)
     expect(storedProjection?.createdAt?.toISOString()).toBe(
       '2025-01-15T10:00:00.000Z',
     )
   })
 
-  it('updates the stored projection status from order.status_changed payload.newStatus', async () => {
+  it('records acceptedBy and servedAt from order.status_changed envelope payload fields', async () => {
     const { channel, repo } = await buildConsumerHarness()
 
     const createdEnvelope = {
@@ -222,13 +235,39 @@ describe('startOrderProjectionConsumer CDC contract', () => {
       },
     } as const
 
-    const statusChangedEnvelope = {
+    const acceptedEnvelope = {
       eventType: 'order.status_changed',
       eventId: 'some-uuid-2',
       eventVersion: '1.0.0',
       source: 'order-service',
-      occurredAt: '2025-01-15T10:30:00Z',
+      occurredAt: '2025-01-15T10:10:00Z',
       traceId: 'trace-002',
+      tenant: {
+        organizationId: 'org-1',
+        restaurantId: 'rest-1',
+      },
+      actor: {
+        userId: 'staff-1',
+        role: 'WAITER',
+      },
+      payload: {
+        orderId: 'order-1',
+        restaurantId: 'rest-1',
+        tableNumber: 'T1',
+        previousStatus: 'PENDING',
+        newStatus: 'ACCEPTED',
+        actorId: 'staff-1',
+        serviceMode: 'WAITER',
+      },
+    } as const
+
+    const servedEnvelope = {
+      eventType: 'order.status_changed',
+      eventId: 'some-uuid-3',
+      eventVersion: '1.0.0',
+      source: 'order-service',
+      occurredAt: '2025-01-15T10:30:00Z',
+      traceId: 'trace-003',
       tenant: {
         organizationId: 'org-1',
         restaurantId: 'rest-1',
@@ -252,15 +291,22 @@ describe('startOrderProjectionConsumer CDC contract', () => {
       createConsumeMessage('order.created', createdEnvelope),
     )
     await channel.dispatch(
-      createConsumeMessage('order.status_changed', statusChangedEnvelope),
+      createConsumeMessage('order.status_changed', acceptedEnvelope),
+    )
+    await channel.dispatch(
+      createConsumeMessage('order.status_changed', servedEnvelope),
     )
 
-    expect(channel.ackedMessages).toHaveLength(2)
+    expect(channel.ackedMessages).toHaveLength(3)
     expect(channel.nackedMessages).toHaveLength(0)
 
     const storedProjection = repo.read('order-1')
 
     expect(storedProjection).not.toBeNull()
     expect(storedProjection?.status).toBe('SERVED')
+    expect(storedProjection?.acceptedById).toBe('staff-1')
+    expect(storedProjection?.servedAt?.toISOString()).toBe(
+      '2025-01-15T10:30:00.000Z',
+    )
   })
 })

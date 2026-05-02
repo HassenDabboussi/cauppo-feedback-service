@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
   check,
+  doublePrecision,
   integer,
   pgEnum,
   pgTable,
@@ -52,6 +53,11 @@ export const orderFeedbackProjection = pgTable('order_feedback_projection', {
   restaurantId: uuid('restaurant_id').notNull(),
   customerId: uuid('customer_id').notNull(),
   status: orderStatusEnum('status').notNull(),
+  tableNumber: text('table_number'),
+  totalPrice: doublePrecision('total_price'),
+  itemCount: integer('item_count'),
+  acceptedById: text('accepted_by_id'),
+  servedAt: timestamp('served_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),

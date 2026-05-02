@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import { getReviewFeedbackDetail } from '../domains/feedback/get-review-feedback-detail'
+import type { OrderProjectionRepository } from '../domains/feedback/order-projection'
+import { batchModerateFeedback } from '../domains/feedback/batch-moderate-feedback'
 import {
   type ListFeedbackItem,
   listFeedbackForManager,
@@ -13,6 +15,11 @@ import {
   getModerationTargetStatus,
   moderateFeedback,
 } from '../domains/feedback/moderate-feedback'
+import {
+  feedbackSummaryPeriods,
+  summarizeFeedback,
+  type FeedbackSummaryPeriod,
+} from '../domains/feedback/summarize-feedback'
 import { jsonError } from '../http/errors'
 import type { AuthClaims } from '../middleware/auth'
 import type { FeedbackRepository } from '../persistence/feedback-repository'
@@ -25,8 +32,10 @@ type FeedbackReviewRouteEnv = {
 }
 
 const feedbackBatchSchema = z.object({
-  feedbackIds: z.array(z.string().min(1)),
+  feedbackIds: z.array(z.string().min(1)).min(1).max(50),
 })
+
+const feedbackSummaryPeriodSchema = z.enum(feedbackSummaryPeriods)
 
 const toJsonErrorResponse = (
   errorResponse: ReturnType<typeof jsonError>,
@@ -204,6 +213,38 @@ const parseBatchRequest = async (
   }
 }
 
+const parseSummaryPeriod = (
+  context: Pick<Context, 'get' | 'req'>,
+  value: string | undefined,
+):
+  | { ok: true; period: FeedbackSummaryPeriod }
+  | { ok: false; response: Response } => {
+  const parsedPeriod = feedbackSummaryPeriodSchema.safeParse(value ?? 'all')
+
+  if (!parsedPeriod.success) {
+    return {
+      ok: false,
+      response: toJsonErrorResponse(
+        jsonError(
+          context,
+          'VALIDATION_ERROR',
+          'Validation failed',
+          422,
+          parsedPeriod.error.issues.map((issue) => ({
+            field: issue.path.join('.') || 'period',
+            message: issue.message,
+          })),
+        ),
+      ),
+    }
+  }
+
+  return {
+    ok: true,
+    period: parsedPeriod.data,
+  }
+}
+
 const requireManagerContext = (
   context: Pick<Context, 'get' | 'req'>,
 ):
@@ -259,8 +300,9 @@ const requireFeedbackReviewMethod = <T>(
 export function makeFeedbackReviewRoutes(deps: {
   feedbackRepository: Pick<FeedbackRepository, 'listByRestaurant' | 'listAll'> &
     Partial<
-      Pick<FeedbackRepository, 'findById' | 'updateStatus' | 'bulkUpdateStatus'>
+      Pick<FeedbackRepository, 'findById' | 'updateStatus'>
     >
+  orderProjectionRepository?: Pick<OrderProjectionRepository, 'findByOrderId'>
 }): Hono<FeedbackReviewRouteEnv> {
   const feedbackReviewRoutes = new Hono<FeedbackReviewRouteEnv>()
 
@@ -334,23 +376,81 @@ export function makeFeedbackReviewRoutes(deps: {
         return batchResult.response
       }
 
-      const bulkUpdateStatusResult = requireFeedbackReviewMethod(
+      const findByIdResult = requireFeedbackReviewMethod(
         c,
-        deps.feedbackRepository.bulkUpdateStatus,
-        'Feedback batch moderation',
+        deps.feedbackRepository.findById,
+        'Feedback batch moderation lookup',
       )
 
-      if (!bulkUpdateStatusResult.ok) {
-        return bulkUpdateStatusResult.response
+      if (!findByIdResult.ok) {
+        return findByIdResult.response
       }
 
-      const result = await bulkUpdateStatusResult.method(
-        batchResult.feedbackIds,
-        getModerationTargetStatus(action),
+      const updateStatusResult = requireFeedbackReviewMethod(
+        c,
+        deps.feedbackRepository.updateStatus,
+        'Feedback batch moderation updates',
       )
 
-      return c.json(result, 200)
+      if (!updateStatusResult.ok) {
+        return updateStatusResult.response
+      }
+
+      const result = await batchModerateFeedback(
+        batchResult.feedbackIds,
+        action,
+        managerResult.restaurantId,
+        {
+          findById: findByIdResult.method.bind(deps.feedbackRepository),
+          updateStatus: updateStatusResult.method.bind(deps.feedbackRepository),
+        },
+      )
+
+      const processedAt = new Date().toISOString()
+
+      return c.json(
+        action === 'archive'
+          ? {
+              archived: result.updatedCount,
+              updatedCount: result.updatedCount,
+              feedbackIds: result.feedbackIds,
+              archivedAt: processedAt,
+              skippedCount: result.skippedCount,
+              skippedReason: result.skippedReason,
+            }
+          : {
+              updated: result.updatedCount,
+              updatedCount: result.updatedCount,
+              feedbackIds: result.feedbackIds,
+              updatedAt: processedAt,
+              skippedCount: result.skippedCount,
+              skippedReason: result.skippedReason,
+            },
+        200,
+      )
     }
+
+  feedbackReviewRoutes.get('/manager/feedback/summary', async (c) => {
+    const managerResult = requireManagerContext(c)
+
+    if (!managerResult.ok) {
+      return managerResult.response
+    }
+
+    const periodResult = parseSummaryPeriod(c, c.req.query('period'))
+
+    if (!periodResult.ok) {
+      return periodResult.response
+    }
+
+    const items = await listFeedbackForManager(
+      managerResult.restaurantId,
+      {},
+      deps.feedbackRepository,
+    )
+
+    return c.json(summarizeFeedback(items, periodResult.period), 200)
+  })
 
   feedbackReviewRoutes.get('/manager/feedback', async (c) => {
     const managerResult = requireManagerContext(c)
@@ -390,7 +490,12 @@ export function makeFeedbackReviewRoutes(deps: {
       c.req.param('feedbackId'),
       managerResult.restaurantId,
       {
-        findById: findByIdResult.method.bind(deps.feedbackRepository),
+        feedback: {
+          findById: findByIdResult.method.bind(deps.feedbackRepository),
+        },
+        orderProjection: deps.orderProjectionRepository ?? {
+          findByOrderId: async () => null,
+        },
       },
     )
 
@@ -411,6 +516,18 @@ export function makeFeedbackReviewRoutes(deps: {
         content: result.feedback.content,
         rating: result.feedback.rating,
         status: result.feedback.status,
+        createdAt: result.feedback.createdAt?.toISOString() ?? null,
+        order: {
+          id: result.order.id,
+          status: result.order.status,
+          tableNumber: result.order.tableNumber,
+          totalPrice: result.order.totalPrice,
+          createdAt: result.order.createdAt?.toISOString() ?? null,
+          servedAt: result.order.servedAt?.toISOString() ?? null,
+          acceptedBy: result.order.acceptedBy,
+          items: result.order.items,
+          itemCount: result.order.itemCount,
+        },
       },
       200,
     )

@@ -23,6 +23,11 @@ export function makeOrderProjectionRepository(
           customerId: projection.customerId,
           status:
             projection.status as (typeof orderFeedbackProjection.$inferInsert)['status'],
+          tableNumber: projection.tableNumber ?? null,
+          totalPrice: projection.totalPrice ?? null,
+          itemCount: projection.itemCount ?? null,
+          acceptedById: projection.acceptedById ?? null,
+          servedAt: projection.servedAt ?? null,
           createdAt,
           updatedAt,
         })
@@ -33,6 +38,11 @@ export function makeOrderProjectionRepository(
               projection.status as (typeof orderFeedbackProjection.$inferInsert)['status'],
             updatedAt,
             customerId: projection.customerId,
+            tableNumber: projection.tableNumber ?? null,
+            totalPrice: projection.totalPrice ?? null,
+            itemCount: projection.itemCount ?? null,
+            acceptedById: projection.acceptedById ?? null,
+            servedAt: projection.servedAt ?? null,
           },
         })
     },
@@ -53,6 +63,11 @@ export function makeOrderProjectionRepository(
         restaurantId: projection.restaurantId,
         customerId: projection.customerId,
         status: projection.status,
+        tableNumber: projection.tableNumber,
+        totalPrice: projection.totalPrice,
+        itemCount: projection.itemCount,
+        acceptedById: projection.acceptedById,
+        servedAt: projection.servedAt,
         createdAt: projection.createdAt,
         updatedAt: projection.updatedAt,
       }

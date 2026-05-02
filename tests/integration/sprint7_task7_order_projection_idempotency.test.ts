@@ -22,6 +22,32 @@ class FakeOrderProjectionRepository implements OrderProjectionRepository {
       status: projection.status,
     }
 
+    const tableNumber = projection.tableNumber ?? existing?.tableNumber
+    const totalPrice = projection.totalPrice ?? existing?.totalPrice
+    const itemCount = projection.itemCount ?? existing?.itemCount
+    const acceptedById = projection.acceptedById ?? existing?.acceptedById
+    const servedAt = projection.servedAt ?? existing?.servedAt
+
+    if (tableNumber !== undefined) {
+      nextProjection.tableNumber = tableNumber
+    }
+
+    if (totalPrice !== undefined) {
+      nextProjection.totalPrice = totalPrice
+    }
+
+    if (itemCount !== undefined) {
+      nextProjection.itemCount = itemCount
+    }
+
+    if (acceptedById !== undefined) {
+      nextProjection.acceptedById = acceptedById
+    }
+
+    if (servedAt !== undefined) {
+      nextProjection.servedAt = servedAt
+    }
+
     const createdAt = existing?.createdAt ?? projection.createdAt
 
     if (createdAt) {
@@ -54,6 +80,9 @@ function createOrderCreatedEvent(
       orderId: 'order-1',
       restaurantId: 'rest-1',
       customerId: 'cust-1',
+      tableNumber: 'T1',
+      totalPrice: 25.5,
+      itemCount: 2,
       serviceMode: 'WAITER',
       ...overrides.payload,
     },
@@ -74,6 +103,7 @@ function createOrderStatusChangedEvent(
       restaurantId: 'rest-1',
       newStatus: 'SERVED',
       previousStatus: 'PREPARING',
+      actorId: 'staff-1',
       ...overrides.payload,
     },
     ...overrides,
@@ -94,6 +124,9 @@ describe('Sprint 7 Task 7 order projection idempotency', () => {
     expect(afterFirstDelivery?.customerId).toBe('cust-1')
     expect(afterFirstDelivery?.restaurantId).toBe('rest-1')
     expect(afterFirstDelivery?.status).toBe('PENDING')
+    expect(afterFirstDelivery?.tableNumber).toBe('T1')
+    expect(afterFirstDelivery?.totalPrice).toBe(25.5)
+    expect(afterFirstDelivery?.itemCount).toBe(2)
 
     await processOrderEvent(event, repo)
 
@@ -104,6 +137,9 @@ describe('Sprint 7 Task 7 order projection idempotency', () => {
     expect(afterSecondDelivery?.customerId).toBe('cust-1')
     expect(afterSecondDelivery?.restaurantId).toBe('rest-1')
     expect(afterSecondDelivery?.status).toBe('PENDING')
+    expect(afterSecondDelivery?.tableNumber).toBe('T1')
+    expect(afterSecondDelivery?.totalPrice).toBe(25.5)
+    expect(afterSecondDelivery?.itemCount).toBe(2)
     expect(afterSecondDelivery).toEqual(afterFirstDelivery)
   })
 
@@ -187,16 +223,27 @@ describe('Sprint 7 Task 7 order projection idempotency', () => {
         serviceMode: 'WAITER',
       },
     })
+    const acceptedEvent = createOrderStatusChangedEvent({
+      occurredAt: '2025-01-15T10:15:00Z',
+      payload: {
+        orderId: 'order-served',
+        restaurantId: 'rest-3',
+        newStatus: 'ACCEPTED',
+        previousStatus: 'PENDING',
+        actorId: 'staff-1',
+      },
+    })
     const statusChangedEvent = createOrderStatusChangedEvent({
       payload: {
         orderId: 'order-served',
         restaurantId: 'rest-3',
         newStatus: 'SERVED',
-        previousStatus: 'READY',
+        previousStatus: 'ACCEPTED',
       },
     })
 
     await processOrderEvent(createdEvent, repo)
+    await processOrderEvent(acceptedEvent, repo)
     await processOrderEvent(statusChangedEvent, repo)
 
     const projection = await repo.findByOrderId('order-served')
@@ -204,5 +251,9 @@ describe('Sprint 7 Task 7 order projection idempotency', () => {
     expect(projection).not.toBeNull()
     expect(projection?.status).toBe('SERVED')
     expect(projection?.customerId).toBe('cust-1')
+    expect(projection?.acceptedById).toBe('staff-1')
+    expect(projection?.servedAt?.toISOString()).toBe(
+      '2025-01-15T10:30:00.000Z',
+    )
   })
 })

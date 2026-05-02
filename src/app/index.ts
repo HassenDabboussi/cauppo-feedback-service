@@ -49,6 +49,7 @@ export function createApp(deps: AppDeps): Hono {
     '/v1',
     makeFeedbackReviewRoutes({
       feedbackRepository: deps.feedbackRepository,
+      orderProjectionRepository: deps.orderProjectionRepository,
     }),
   )
 

@@ -322,6 +322,11 @@ describe('feedback moderation contracts', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       updated: 2,
+      updatedCount: 2,
+      feedbackIds: ['fb-1', 'fb-2'],
+      updatedAt: expect.any(String),
+      skippedCount: 0,
+      skippedReason: null,
     })
   })
 
@@ -364,8 +369,76 @@ describe('feedback moderation contracts', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      updated: 2,
+      archived: 2,
+      updatedCount: 2,
+      feedbackIds: ['fb-1', 'fb-2'],
+      archivedAt: expect.any(String),
+      skippedCount: 0,
+      skippedReason: null,
     })
+  })
+
+  it('POST /v1/manager/feedback/batch/read returns partial results when rows are inaccessible or cannot transition', async () => {
+    const feedbackRepository = new FakeFeedbackRepository([
+      makeSavedFeedback({
+        feedbackId: 'fb-1',
+        orderId: 'ord-1',
+        restaurantId: 'rest-1',
+        rating: 5,
+        status: 'SUBMITTED',
+        createdAt: new Date('2026-03-29T10:00:00.000Z'),
+      }),
+      makeSavedFeedback({
+        feedbackId: 'fb-2',
+        orderId: 'ord-2',
+        restaurantId: 'rest-2',
+        rating: 4,
+        status: 'SUBMITTED',
+        createdAt: new Date('2026-03-29T11:00:00.000Z'),
+      }),
+      makeSavedFeedback({
+        feedbackId: 'fb-3',
+        orderId: 'ord-3',
+        restaurantId: 'rest-1',
+        rating: 2,
+        status: 'ARCHIVED',
+        createdAt: new Date('2026-03-29T12:00:00.000Z'),
+      }),
+    ])
+
+    const app = buildApp({
+      claims: {
+        sub: 'mgr-1',
+        role: 'MANAGER',
+        restaurantId: 'rest-1',
+      },
+      feedbackRepository,
+    })
+
+    const response = await app.request('/v1/manager/feedback/batch/read', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        feedbackIds: ['fb-1', 'fb-2', 'fb-3'],
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      updated: 1,
+      updatedCount: 1,
+      feedbackIds: ['fb-1'],
+      updatedAt: expect.any(String),
+      skippedCount: 2,
+      skippedReason:
+        'Some selected feedback outside your restaurant scope or did not match the required lifecycle transition and remained unchanged.',
+    })
+
+    expect(feedbackRepository.updateStatusCalls).toEqual([
+      { feedbackId: 'fb-1', newStatus: 'READ' },
+    ])
   })
 
   it('PATCH /v1/manager/feedback/:id/read returns 403 when OWNER attempts moderation', async () => {

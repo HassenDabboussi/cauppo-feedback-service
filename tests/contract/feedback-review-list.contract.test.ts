@@ -237,6 +237,73 @@ describe('feedback review list contracts', () => {
     })
   })
 
+  it('GET /v1/manager/feedback/summary returns restaurant-scoped counts and rating distribution for managers', async () => {
+    const app = buildApp({
+      claims: {
+        sub: 'mgr-1',
+        role: 'MANAGER',
+        restaurantId: 'rest-1',
+      },
+      feedbackRepository: new FakeFeedbackRepository([
+        makeSavedFeedback({
+          feedbackId: 'fb-1',
+          orderId: 'ord-1',
+          restaurantId: 'rest-1',
+          rating: 5,
+          status: 'SUBMITTED',
+          createdAt: new Date('2026-03-21T10:00:00.000Z'),
+        }),
+        makeSavedFeedback({
+          feedbackId: 'fb-2',
+          orderId: 'ord-2',
+          restaurantId: 'rest-1',
+          rating: 4,
+          status: 'READ',
+          createdAt: new Date('2026-03-22T10:00:00.000Z'),
+        }),
+        makeSavedFeedback({
+          feedbackId: 'fb-3',
+          orderId: 'ord-3',
+          restaurantId: 'rest-1',
+          rating: 2,
+          status: 'ARCHIVED',
+          createdAt: new Date('2026-03-23T10:00:00.000Z'),
+        }),
+        makeSavedFeedback({
+          feedbackId: 'fb-4',
+          orderId: 'ord-4',
+          restaurantId: 'rest-2',
+          rating: 1,
+          status: 'SUBMITTED',
+          createdAt: new Date('2026-03-24T10:00:00.000Z'),
+        }),
+      ]),
+    })
+
+    const response = await app.request('/v1/manager/feedback/summary')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      period: 'all',
+      startDate: null,
+      endDate: null,
+      summary: {
+        averageRating: 11 / 3,
+        totalCount: 3,
+        newCount: 1,
+        readCount: 1,
+        archivedCount: 1,
+      },
+      distribution: {
+        '1': 0,
+        '2': 1,
+        '3': 0,
+        '4': 1,
+        '5': 1,
+      },
+    })
+  })
+
   it('GET /v1/manager/feedback returns 403 for non-manager roles', async () => {
     const app = buildApp({
       claims: {

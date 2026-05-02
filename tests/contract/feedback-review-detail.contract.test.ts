@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
 
+import type { OrderProjection } from '../../src/domains/feedback/order-projection'
 import type { SavedFeedback } from '../../src/persistence/feedback-repository'
 import { makeFeedbackReviewRoutes } from '../../src/routes/feedback-review'
 
@@ -41,9 +42,24 @@ class FakeFeedbackRepository {
   }
 }
 
+class FakeOrderProjectionRepository {
+  private readonly projections = new Map<string, OrderProjection>()
+
+  constructor(seed: OrderProjection[] = []) {
+    for (const projection of seed) {
+      this.projections.set(projection.orderId, projection)
+    }
+  }
+
+  async findByOrderId(orderId: string): Promise<OrderProjection | null> {
+    return this.projections.get(orderId) ?? null
+  }
+}
+
 function buildApp(options: {
   claims?: AuthClaims
   feedbackRepository: FakeFeedbackRepository
+  orderProjectionRepository?: FakeOrderProjectionRepository
 }) {
   const app = new Hono<AppEnv>()
 
@@ -62,11 +78,18 @@ function buildApp(options: {
     })
   }
 
+  const routeDeps = options.orderProjectionRepository
+    ? {
+        feedbackRepository: options.feedbackRepository,
+        orderProjectionRepository: options.orderProjectionRepository,
+      }
+    : {
+        feedbackRepository: options.feedbackRepository,
+      }
+
   app.route(
     '/v1',
-    makeFeedbackReviewRoutes({
-      feedbackRepository: options.feedbackRepository,
-    }),
+    makeFeedbackReviewRoutes(routeDeps),
   )
 
   return app
@@ -142,6 +165,21 @@ describe('feedback review detail contracts', () => {
           createdAt: new Date('2025-01-01T00:00:00.000Z'),
         }),
       ]),
+      orderProjectionRepository: new FakeOrderProjectionRepository([
+        {
+          orderId: 'ord-1',
+          restaurantId: 'rest-1',
+          customerId: 'cust-1',
+          status: 'SERVED',
+          tableNumber: 'Table 5',
+          totalPrice: 45.5,
+          itemCount: 4,
+          acceptedById: 'staff-001',
+          createdAt: new Date('2024-12-31T23:30:00.000Z'),
+          servedAt: new Date('2025-01-01T00:45:00.000Z'),
+          updatedAt: new Date('2025-01-01T00:45:00.000Z'),
+        },
+      ]),
     })
 
     const response = await app.request('/v1/manager/feedback/fb-1')
@@ -154,6 +192,21 @@ describe('feedback review detail contracts', () => {
       content: 'Great food',
       rating: 5,
       status: 'SUBMITTED',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      order: {
+        id: 'ord-1',
+        status: 'SERVED',
+        tableNumber: 'Table 5',
+        totalPrice: 45.5,
+        createdAt: '2024-12-31T23:30:00.000Z',
+        servedAt: '2025-01-01T00:45:00.000Z',
+        acceptedBy: {
+          id: 'staff-001',
+          name: null,
+        },
+        items: [],
+        itemCount: 4,
+      },
     })
   })
 
