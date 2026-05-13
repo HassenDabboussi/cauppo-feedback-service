@@ -24,6 +24,13 @@ const envMappings = {
   ZITADEL_CLIENT_ID: 'FEEDBACK_SERVICE_ZITADEL_CLIENT_ID',
 } as const
 
+const hostRunHostOverrides = new Map([
+  ['postgres', '127.0.0.1'],
+  ['redis', '127.0.0.1'],
+  ['rabbitmq', '127.0.0.1'],
+  ['zitadel', '127.0.0.1'],
+])
+
 function parseDotEnv(envFilePath: string) {
   if (!fs.existsSync(envFilePath)) {
     throw new Error(
@@ -76,15 +83,41 @@ function expectValue(
 }
 
 function applyEnvValue(runtimeKey: string, value: string) {
+  const normalizedValue = normalizeHostRunValue(runtimeKey, value)
   const currentValue = process.env[runtimeKey]
 
-  if (currentValue !== undefined && currentValue !== value) {
+  if (currentValue !== undefined && currentValue !== normalizedValue) {
     throw new Error(
-      `Refusing to override ${runtimeKey}=${currentValue} with isolated-test feedback-service value ${value}`,
+      `Refusing to override ${runtimeKey}=${currentValue} with isolated-test feedback-service value ${normalizedValue}`,
     )
   }
 
-  process.env[runtimeKey] = value
+  process.env[runtimeKey] = normalizedValue
+}
+
+function normalizeHostRunValue(runtimeKey: string, value: string) {
+  if (
+    runtimeKey !== 'DATABASE_URL' &&
+    runtimeKey !== 'REDIS_URL' &&
+    runtimeKey !== 'RABBITMQ_URL'
+  ) {
+    return value
+  }
+
+  try {
+    const url = new URL(value)
+    const mappedHost = hostRunHostOverrides.get(url.hostname)
+
+    if (!mappedHost) {
+      return value
+    }
+
+    url.hostname = mappedHost
+
+    return url.toString()
+  } catch {
+    return value
+  }
 }
 
 const entries = parseDotEnv(approvedHostTestEnvFile)

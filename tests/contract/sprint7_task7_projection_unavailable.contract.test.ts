@@ -17,6 +17,7 @@ type SavedFeedback = {
   content: string | null
   rating: number
   status: string
+  createdAt?: Date
 }
 
 type AppEnv = {
@@ -43,6 +44,10 @@ class FakeFeedbackRepository {
 
   async save(feedback: SavedFeedback): Promise<SavedFeedback> {
     return feedback
+  }
+
+  async listByCustomer(): Promise<SavedFeedback[]> {
+    return []
   }
 }
 
@@ -72,7 +77,7 @@ function buildApp() {
   })
 
   app.route(
-    '/v1/feedback',
+    '/v1',
     makeFeedbackRoutes({
       orderProjectionRepository: new ThrowingOrderProjectionRepository(),
       feedbackRepository: new FakeFeedbackRepository(),

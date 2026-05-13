@@ -2,9 +2,8 @@ import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
-import { getReviewFeedbackDetail } from '../domains/feedback/get-review-feedback-detail'
-import type { OrderProjectionRepository } from '../domains/feedback/order-projection'
 import { batchModerateFeedback } from '../domains/feedback/batch-moderate-feedback'
+import { getReviewFeedbackDetail } from '../domains/feedback/get-review-feedback-detail'
 import {
   type ListFeedbackItem,
   listFeedbackForManager,
@@ -15,10 +14,11 @@ import {
   getModerationTargetStatus,
   moderateFeedback,
 } from '../domains/feedback/moderate-feedback'
+import type { OrderProjectionRepository } from '../domains/feedback/order-projection'
 import {
+  type FeedbackSummaryPeriod,
   feedbackSummaryPeriods,
   summarizeFeedback,
-  type FeedbackSummaryPeriod,
 } from '../domains/feedback/summarize-feedback'
 import { jsonError } from '../http/errors'
 import type { AuthClaims } from '../middleware/auth'
@@ -299,9 +299,7 @@ const requireFeedbackReviewMethod = <T>(
 
 export function makeFeedbackReviewRoutes(deps: {
   feedbackRepository: Pick<FeedbackRepository, 'listByRestaurant' | 'listAll'> &
-    Partial<
-      Pick<FeedbackRepository, 'findById' | 'updateStatus'>
-    >
+    Partial<Pick<FeedbackRepository, 'findById' | 'updateStatus'>>
   orderProjectionRepository?: Pick<OrderProjectionRepository, 'findByOrderId'>
 }): Hono<FeedbackReviewRouteEnv> {
   const feedbackReviewRoutes = new Hono<FeedbackReviewRouteEnv>()

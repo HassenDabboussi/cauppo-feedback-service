@@ -20,9 +20,13 @@ export function makeOrderProjectionRepository(
         .values({
           orderId: projection.orderId,
           restaurantId: projection.restaurantId,
+          restaurantName: projection.restaurantName ?? null,
+          restaurantLogoUrl: projection.restaurantLogoUrl ?? null,
           customerId: projection.customerId,
+          participantUserIds: projection.participantUserIds ?? null,
           status:
             projection.status as (typeof orderFeedbackProjection.$inferInsert)['status'],
+          serviceMode: projection.serviceMode ?? null,
           tableNumber: projection.tableNumber ?? null,
           totalPrice: projection.totalPrice ?? null,
           itemCount: projection.itemCount ?? null,
@@ -37,7 +41,11 @@ export function makeOrderProjectionRepository(
             status:
               projection.status as (typeof orderFeedbackProjection.$inferInsert)['status'],
             updatedAt,
+            restaurantName: projection.restaurantName ?? null,
+            restaurantLogoUrl: projection.restaurantLogoUrl ?? null,
             customerId: projection.customerId,
+            participantUserIds: projection.participantUserIds ?? null,
+            serviceMode: projection.serviceMode ?? null,
             tableNumber: projection.tableNumber ?? null,
             totalPrice: projection.totalPrice ?? null,
             itemCount: projection.itemCount ?? null,
@@ -61,8 +69,16 @@ export function makeOrderProjectionRepository(
       return {
         orderId: projection.orderId,
         restaurantId: projection.restaurantId,
+        restaurantName: projection.restaurantName,
+        restaurantLogoUrl: projection.restaurantLogoUrl,
         customerId: projection.customerId,
+        participantUserIds: projection.participantUserIds ?? null,
         status: projection.status,
+        serviceMode:
+          projection.serviceMode === 'WAITER' ||
+          projection.serviceMode === 'SELF_SERVICE'
+            ? projection.serviceMode
+            : null,
         tableNumber: projection.tableNumber,
         totalPrice: projection.totalPrice,
         itemCount: projection.itemCount,

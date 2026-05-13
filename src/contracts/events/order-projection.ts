@@ -1,8 +1,14 @@
 export type OrderCreatedPayload = {
   orderId: string
   restaurantId: string
+  restaurantName?: string | null
+  restaurantLogoUrl?: string | null
   customerId: string
+  organizerUserId?: string | null
+  participantUserIds?: string[] | null
   tableId?: string
+  tableSessionId?: string | null
+  participationMode?: string | null
   tableNumber?: string | null
   totalPrice?: number | null
   discountAmount?: number | null
@@ -16,6 +22,14 @@ export type OrderCreatedPayload = {
 export type OrderStatusChangedPayload = {
   orderId: string
   restaurantId: string
+  restaurantName?: string | null
+  restaurantLogoUrl?: string | null
+  customerId?: string | null
+  organizerUserId?: string | null
+  participantUserIds?: string[] | null
+  tableId?: string
+  tableSessionId?: string | null
+  participationMode?: string | null
   newStatus: string
   previousStatus: string
   actorId?: string | null

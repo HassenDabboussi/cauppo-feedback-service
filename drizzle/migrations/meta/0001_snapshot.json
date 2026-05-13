@@ -68,9 +68,7 @@
         "customer_feedback_order_id_unique": {
           "name": "customer_feedback_order_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "order_id"
-          ]
+          "columns": ["order_id"]
         }
       },
       "policies": {},
@@ -169,11 +167,7 @@
     "public.feedback_status": {
       "name": "feedback_status",
       "schema": "public",
-      "values": [
-        "SUBMITTED",
-        "READ",
-        "ARCHIVED"
-      ]
+      "values": ["SUBMITTED", "READ", "ARCHIVED"]
     },
     "public.order_status": {
       "name": "order_status",

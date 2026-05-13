@@ -59,7 +59,6 @@ const getSummaryWindow = (
         end,
       }
 
-    case 'all':
     default:
       return { start: null, end: null }
   }
@@ -116,9 +115,11 @@ export const summarizeFeedback = (
     summary: {
       averageRating: totalCount === 0 ? 0 : totalRating / totalCount,
       totalCount,
-      newCount: filteredItems.filter((item) => item.status === 'SUBMITTED').length,
+      newCount: filteredItems.filter((item) => item.status === 'SUBMITTED')
+        .length,
       readCount: filteredItems.filter((item) => item.status === 'READ').length,
-      archivedCount: filteredItems.filter((item) => item.status === 'ARCHIVED').length,
+      archivedCount: filteredItems.filter((item) => item.status === 'ARCHIVED')
+        .length,
     },
     distribution,
   }

@@ -13,7 +13,13 @@ type OrderProjection = {
   orderId: string
   customerId: string
   restaurantId: string
+  restaurantName?: string | null
+  restaurantLogoUrl?: string | null
   status: string
+  tableNumber?: string | null
+  totalPrice?: number | null
+  itemCount?: number | null
+  createdAt?: Date
 }
 
 type SavedFeedback = {
@@ -24,6 +30,7 @@ type SavedFeedback = {
   content: string | null
   rating: number
   status: string
+  createdAt?: Date
 }
 
 type PublishedEvent = {
@@ -78,6 +85,10 @@ class FakeFeedbackRepository {
 
     return feedback
   }
+
+  async listByCustomer(): Promise<SavedFeedback[]> {
+    return []
+  }
 }
 
 class FakeFeedbackPublisher {
@@ -106,7 +117,7 @@ function buildApp(options: {
   }
 
   app.route(
-    '/v1/feedback',
+    '/v1',
     makeFeedbackRoutes({
       orderProjectionRepository: options.orderProjectionRepository,
       feedbackRepository: options.feedbackRepository,
@@ -148,7 +159,12 @@ describe('GET /v1/feedback/:id contract', () => {
           orderId: 'ord-1',
           customerId: 'cust-1',
           restaurantId: 'rest-1',
+          restaurantName: 'Spizzala',
           status: 'SERVED',
+          tableNumber: 'Table 5',
+          totalPrice: 45.5,
+          itemCount: 3,
+          createdAt: new Date('2025-11-26T14:30:00.000Z'),
         },
       ]),
       feedbackRepository: new FakeFeedbackRepository([
@@ -160,6 +176,7 @@ describe('GET /v1/feedback/:id contract', () => {
           content: 'Great food',
           rating: 5,
           status: 'SUBMITTED',
+          createdAt: new Date('2025-11-26T15:30:00.000Z'),
         },
       ]),
     })
@@ -168,13 +185,17 @@ describe('GET /v1/feedback/:id contract', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      feedbackId: 'fb-1',
+      id: 'fb-1',
       orderId: 'ord-1',
-      content: 'Great food',
+      restaurantName: 'Spizzala',
       rating: 5,
-      status: 'SUBMITTED',
+      comment: 'Great food',
+      createdAt: '2025-11-26T15:30:00.000Z',
       order: {
-        status: 'SERVED',
+        tableNumber: 'Table 5',
+        totalPrice: 45.5,
+        itemCount: 3,
+        createdAt: '2025-11-26T14:30:00.000Z',
       },
     })
   })

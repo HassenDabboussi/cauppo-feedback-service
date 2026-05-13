@@ -22,8 +22,15 @@ type FeedbackRouteEnv = {
 
 const feedbackSubmissionSchema = z.object({
   orderId: z.string().min(1),
-  content: z.string().max(1000).nullable().optional(),
+  comment: z.string().max(1000).nullable().optional(),
   rating: z.number().int().min(1).max(5),
+})
+
+const feedbackHistoryQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+  rating: z.coerce.number().int().min(1).max(5).optional(),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
 })
 
 const toDomainErrorResponse = (
@@ -40,7 +47,7 @@ const toDomainErrorResponse = (
       )
 
     case 'ORDER_NOT_FOUND':
-      return jsonError(context, 'ORDER_NOT_FOUND', 'Order not found', 422)
+      return jsonError(context, 'ORDER_NOT_FOUND', 'Order not found', 404)
 
     case 'ORDER_NOT_OWNED':
       return jsonError(
@@ -50,11 +57,11 @@ const toDomainErrorResponse = (
         403,
       )
 
-    case 'ORDER_NOT_ELIGIBLE':
+    case 'ORDER_NOT_FULFILLED':
       return jsonError(
         context,
-        'ORDER_NOT_ELIGIBLE',
-        'Order is not eligible for feedback',
+        'ORDER_NOT_FULFILLED',
+        'Order is not yet feedback-eligible',
         422,
       )
 
@@ -70,13 +77,104 @@ const toDomainErrorResponse = (
 
 export function makeFeedbackRoutes(deps: {
   orderProjectionRepository: Pick<OrderProjectionRepository, 'findByOrderId'>
-  feedbackRepository: Pick<FeedbackRepository, 'findByOrderId' | 'save'> &
+  feedbackRepository: Pick<
+    FeedbackRepository,
+    'findByOrderId' | 'save' | 'listByCustomer'
+  > &
     Partial<Pick<FeedbackRepository, 'findById'>>
   feedbackPublisher: FeedbackPublisher
 }) {
   const feedbackRoutes = new Hono<FeedbackRouteEnv>()
 
-  feedbackRoutes.post('/', async (c) => {
+  feedbackRoutes.get('/customer/feedback', async (c) => {
+    const claims = c.get('auth') as AuthClaims | undefined
+
+    if (!claims) {
+      const errorResponse = jsonError(
+        c,
+        'UNAUTHORIZED',
+        'Authentication required',
+        401,
+      )
+
+      return c.json(errorResponse.body, errorResponse.status)
+    }
+
+    if (claims.role !== 'CUSTOMER') {
+      const errorResponse = jsonError(c, 'FORBIDDEN', 'Forbidden', 403)
+
+      return c.json(errorResponse.body, errorResponse.status)
+    }
+
+    const query = feedbackHistoryQuerySchema.safeParse({
+      page: c.req.query('page'),
+      limit: c.req.query('limit'),
+      rating: c.req.query('rating'),
+      sortOrder: c.req.query('sortOrder'),
+    })
+
+    if (!query.success) {
+      const errorResponse = jsonError(
+        c,
+        'VALIDATION_ERROR',
+        'Validation failed',
+        422,
+        query.error.issues.map((issue) => ({
+          field: issue.path.join('.') || 'query',
+          message: issue.message,
+        })),
+      )
+
+      return c.json(errorResponse.body, errorResponse.status)
+    }
+
+    const feedback = await deps.feedbackRepository.listByCustomer(claims.sub, {
+      ...(query.data.rating !== undefined ? { rating: query.data.rating } : {}),
+      sortOrder: query.data.sortOrder,
+    })
+    const startIndex = (query.data.page - 1) * query.data.limit
+    const pageItems = feedback.slice(startIndex, startIndex + query.data.limit)
+
+    const projectedFeedback = await Promise.all(
+      pageItems.map(async (item) => {
+        const projection = await deps.orderProjectionRepository.findByOrderId(
+          item.orderId,
+        )
+
+        return {
+          id: item.feedbackId,
+          orderId: item.orderId,
+          restaurantName: projection?.restaurantName ?? 'Unknown restaurant',
+          restaurantLogoUrl: projection?.restaurantLogoUrl ?? null,
+          rating: item.rating,
+          comment: item.content,
+          orderTotal: projection?.totalPrice ?? null,
+          tableNumber: projection?.tableNumber ?? null,
+          createdAt: item.createdAt?.toISOString() ?? null,
+        }
+      }),
+    )
+
+    const total = feedback.length
+    const totalPages = total === 0 ? 0 : Math.ceil(total / query.data.limit)
+
+    return c.json(
+      {
+        feedback: projectedFeedback,
+        pagination: {
+          total,
+          page: query.data.page,
+          limit: query.data.limit,
+          totalPages,
+          hasNext: query.data.page < totalPages,
+          hasPrevious: query.data.page > 1 && total > 0,
+        },
+      },
+      200,
+    )
+  })
+
+  feedbackRoutes.post('/feedback', async (c) => {
     const claims = c.get('auth') as AuthClaims | undefined
 
     if (!claims) {
@@ -122,7 +220,7 @@ export function makeFeedbackRoutes(deps: {
     const result = await submitFeedback(
       {
         orderId: parsedBody.data.orderId,
-        content: parsedBody.data.content ?? null,
+        comment: parsedBody.data.comment ?? null,
         rating: parsedBody.data.rating,
         customerId: claims.sub,
         restaurantId: claims.restaurantId ?? '',
@@ -138,15 +236,19 @@ export function makeFeedbackRoutes(deps: {
 
     return c.json(
       {
-        feedbackId: result.feedbackId,
+        id: result.feedbackId,
         orderId: result.orderId,
+        restaurantId: result.restaurantId,
+        rating: result.rating,
+        comment: result.comment,
         status: result.status,
+        createdAt: result.createdAt.toISOString(),
       },
       201,
     )
   })
 
-  feedbackRoutes.get('/:id', async (c) => {
+  feedbackRoutes.get('/feedback/:id', async (c) => {
     const claims = c.get('auth') as AuthClaims | undefined
 
     if (!claims) {
@@ -211,13 +313,17 @@ export function makeFeedbackRoutes(deps: {
 
     return c.json(
       {
-        feedbackId: result.feedback.feedbackId,
+        id: result.feedback.feedbackId,
         orderId: result.feedback.orderId,
-        content: result.feedback.content,
+        restaurantName: result.order.restaurantName,
         rating: result.feedback.rating,
-        status: result.feedback.status,
+        comment: result.feedback.content,
+        createdAt: result.feedback.createdAt?.toISOString() ?? null,
         order: {
-          status: result.orderStatus,
+          tableNumber: result.order.tableNumber,
+          totalPrice: result.order.totalPrice,
+          itemCount: result.order.itemCount,
+          createdAt: result.order.createdAt?.toISOString() ?? null,
         },
       },
       200,

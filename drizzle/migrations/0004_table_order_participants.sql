@@ -1,0 +1,1 @@
+ALTER TABLE "order_feedback_projection" ADD COLUMN "participant_user_ids" text[];

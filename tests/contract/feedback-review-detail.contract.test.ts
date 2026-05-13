@@ -87,10 +87,7 @@ function buildApp(options: {
         feedbackRepository: options.feedbackRepository,
       }
 
-  app.route(
-    '/v1',
-    makeFeedbackReviewRoutes(routeDeps),
-  )
+  app.route('/v1', makeFeedbackReviewRoutes(routeDeps))
 
   return app
 }

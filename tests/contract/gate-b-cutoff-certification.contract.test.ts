@@ -32,7 +32,10 @@ type GateBCutoffManifest = {
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(currentDirectory, '../../../')
-const cutoffEvidencePath = resolve(repoRoot, 'tmp-gate-b-cutoff-certification.json')
+const cutoffEvidencePath = resolve(
+  repoRoot,
+  'tmp-gate-b-cutoff-certification.json',
+)
 
 const readCutoffEvidence = (): GateBCutoffManifest => {
   if (!existsSync(cutoffEvidencePath)) {
@@ -41,12 +44,16 @@ const readCutoffEvidence = (): GateBCutoffManifest => {
     )
   }
 
-  return JSON.parse(readFileSync(cutoffEvidencePath, 'utf8')) as GateBCutoffManifest
+  return JSON.parse(
+    readFileSync(cutoffEvidencePath, 'utf8'),
+  ) as GateBCutoffManifest
 }
 
 const assertIsoTimestamp = (value: unknown, label: string) => {
   if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
-    throw new Error(`Missing or invalid ${label} in the Gate B cutoff evidence manifest.`)
+    throw new Error(
+      `Missing or invalid ${label} in the Gate B cutoff evidence manifest.`,
+    )
   }
 }
 
@@ -58,9 +65,15 @@ const assertPointInTimeEvidenceMetadata = (
     throw new Error(`Missing point-in-time evidence metadata for ${label}.`)
   }
 
-  assertIsoTimestamp(evidence.observedAt, `${label} pointInTimeEvidence.observedAt`)
+  assertIsoTimestamp(
+    evidence.observedAt,
+    `${label} pointInTimeEvidence.observedAt`,
+  )
 
-  if (typeof evidence.sourcePath !== 'string' || evidence.sourcePath.length === 0) {
+  if (
+    typeof evidence.sourcePath !== 'string' ||
+    evidence.sourcePath.length === 0
+  ) {
     throw new Error(`Missing pointInTimeEvidence.sourcePath for ${label}.`)
   }
 }
@@ -95,7 +108,9 @@ describe('Gate B cutoff-certification contract - feedback-service evidence surfa
     const feedbackEvidence = manifest.evidence?.feedbackService
 
     if (!feedbackEvidence) {
-      throw new Error('Missing feedback-service evidence in the Gate B cutoff evidence manifest.')
+      throw new Error(
+        'Missing feedback-service evidence in the Gate B cutoff evidence manifest.',
+      )
     }
 
     expect(feedbackEvidence.surfaceKeys).toEqual(
@@ -127,13 +142,17 @@ describe('Gate B cutoff-certification contract - feedback-service evidence surfa
     } else {
       expect(manifest.blockers ?? []).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ code: 'GATE_B_POINT_IN_TIME_EVIDENCE_MISSING' }),
+          expect.objectContaining({
+            code: 'GATE_B_POINT_IN_TIME_EVIDENCE_MISSING',
+          }),
         ]),
       )
     }
 
     if (!manifest.gateB?.entryVerdict) {
-      throw new Error('Missing explicit Gate B entry verdict in the cutoff evidence manifest.')
+      throw new Error(
+        'Missing explicit Gate B entry verdict in the cutoff evidence manifest.',
+      )
     }
 
     expect(manifest.gateB.readinessRule).toBe(

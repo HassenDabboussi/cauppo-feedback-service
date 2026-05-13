@@ -157,6 +157,11 @@ const createFeedbackRepository = (seed: SavedFeedback[] = []) => {
           feedback.restaurantId === filters.restaurantId,
       )
     },
+    async listByCustomer(customerId: string) {
+      return [...records.values()].filter(
+        (feedback) => feedback.customerId === customerId,
+      )
+    },
   }
 }
 
@@ -327,7 +332,6 @@ describe('Sprint 19 Task 4.4: feedback-service live dual-mode REST consumer cont
   })
 
   it('routes customer submission through active-role introspection on the live dual-mode allowlist', async () => {
-
     nextPayload = {
       iss: 'https://auth.example.com',
       sub: 'customer-1',
@@ -405,7 +409,8 @@ describe('Sprint 19 Task 4.4: feedback-service live dual-mode REST consumer cont
     expect(await response.json()).toMatchObject({
       error: {
         code: 'FORBIDDEN',
-        message: 'Active-role session header is required for this protected route',
+        message:
+          'Active-role session header is required for this protected route',
       },
     })
     expect(fetchCalls).toHaveLength(0)
@@ -481,7 +486,6 @@ describe('Sprint 19 Task 4.4: feedback-service live dual-mode REST consumer cont
   })
 
   it('routes manager moderation through active-role introspection on the live dual-mode allowlist', async () => {
-
     nextPayload = {
       iss: 'https://auth.example.com',
       sub: 'manager-1',
@@ -520,7 +524,6 @@ describe('Sprint 19 Task 4.4: feedback-service live dual-mode REST consumer cont
   })
 
   it('routes owner read-only feedback through active-role introspection on the live dual-mode allowlist', async () => {
-
     nextPayload = {
       iss: 'https://auth.example.com',
       sub: 'owner-1',

@@ -22,12 +22,13 @@ const authMiddlewareSource = readFileSync(authMiddlewarePath, 'utf8')
 
 describe('Sprint 22 final active-role consumer contract - feedback-service', () => {
   test('defines only the approved protected-route carrier and retired legacy surfaces', () => {
-    const protectedRouteRequest: FeedbackFinalActiveRoleProtectedRouteRequest = {
-      headers: {
-        authorization: 'Bearer signed-zitadel-access-token',
-        'x-cauppo-active-role': 'ars-feedback-123',
-      },
-    }
+    const protectedRouteRequest: FeedbackFinalActiveRoleProtectedRouteRequest =
+      {
+        headers: {
+          authorization: 'Bearer signed-zitadel-access-token',
+          'x-cauppo-active-role': 'ars-feedback-123',
+        },
+      }
 
     expect(FEEDBACK_FINAL_ACTIVE_ROLE_REQUIRED_HEADERS).toEqual({
       authorization: 'authorization',

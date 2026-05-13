@@ -20,9 +20,7 @@ export type FeedbackFinalActiveRole =
   | 'MANAGER'
   | 'OWNER'
 
-export type FeedbackFinalActiveRoleContextType =
-  | 'RESTAURANT'
-  | 'ORGANIZATION'
+export type FeedbackFinalActiveRoleContextType = 'RESTAURANT' | 'ORGANIZATION'
 
 export interface FeedbackFinalActiveRoleProtectedRouteRequest {
   headers: {

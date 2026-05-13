@@ -30,7 +30,7 @@ export const customerFeedback = pgTable(
   'customer_feedback',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    customerId: uuid('customer_id').notNull(),
+    customerId: text('customer_id').notNull(),
     restaurantId: uuid('restaurant_id').notNull(),
     orderId: uuid('order_id').unique(),
     content: text('content'),
@@ -51,8 +51,12 @@ export const customerFeedback = pgTable(
 export const orderFeedbackProjection = pgTable('order_feedback_projection', {
   orderId: uuid('order_id').primaryKey(),
   restaurantId: uuid('restaurant_id').notNull(),
-  customerId: uuid('customer_id').notNull(),
+  restaurantName: text('restaurant_name'),
+  restaurantLogoUrl: text('restaurant_logo_url'),
+  customerId: text('customer_id').notNull(),
+  participantUserIds: text('participant_user_ids').array(),
   status: orderStatusEnum('status').notNull(),
+  serviceMode: text('service_mode'),
   tableNumber: text('table_number'),
   totalPrice: doublePrecision('total_price'),
   itemCount: integer('item_count'),

@@ -23,6 +23,10 @@ export type FeedbackRepository = {
   findByOrderId(orderId: string): Promise<SavedFeedback | null>
   save(feedback: SavedFeedbackInput): Promise<SavedFeedback>
   findById(feedbackId: string): Promise<SavedFeedback | null>
+  listByCustomer(
+    customerId: string,
+    options?: { rating?: number; sortOrder?: 'asc' | 'desc' },
+  ): Promise<SavedFeedback[]>
   updateStatus(
     feedbackId: string,
     newStatus: string,
@@ -99,6 +103,35 @@ export function makeFeedbackRepository(db: DrizzleDb): FeedbackRepository {
         .limit(1)
 
       return feedback ? mapSavedFeedback(feedback) : null
+    },
+
+    async listByCustomer(
+      customerId: string,
+      options?: { rating?: number; sortOrder?: 'asc' | 'desc' },
+    ): Promise<SavedFeedback[]> {
+      const orderByClause =
+        options?.sortOrder === 'asc'
+          ? customerFeedback.createdAt
+          : desc(customerFeedback.createdAt)
+
+      const feedback = options?.rating
+        ? await db
+            .select()
+            .from(customerFeedback)
+            .where(
+              and(
+                eq(customerFeedback.customerId, customerId),
+                eq(customerFeedback.rating, options.rating),
+              ),
+            )
+            .orderBy(orderByClause)
+        : await db
+            .select()
+            .from(customerFeedback)
+            .where(eq(customerFeedback.customerId, customerId))
+            .orderBy(orderByClause)
+
+      return mapSavedFeedbackRows(feedback)
     },
 
     async updateStatus(

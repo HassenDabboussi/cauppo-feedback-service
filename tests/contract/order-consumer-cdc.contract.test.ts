@@ -8,6 +8,7 @@ type StoredOrderProjection = {
   orderId: string | undefined
   restaurantId: string | undefined
   customerId: string | undefined
+  participantUserIds: string[] | null | undefined
   status: string | undefined
   tableNumber: string | null | undefined
   totalPrice: number | null | undefined
@@ -31,6 +32,8 @@ class FakeOrderProjectionRepository {
       orderId: projection.orderId,
       restaurantId: projection.restaurantId ?? existing?.restaurantId,
       customerId: existing?.customerId ?? projection.customerId,
+      participantUserIds:
+        projection.participantUserIds ?? existing?.participantUserIds,
       status: projection.status,
       tableNumber: projection.tableNumber ?? existing?.tableNumber,
       totalPrice: projection.totalPrice ?? existing?.totalPrice,
@@ -308,5 +311,55 @@ describe('startOrderProjectionConsumer CDC contract', () => {
     expect(storedProjection?.servedAt?.toISOString()).toBe(
       '2025-01-15T10:30:00.000Z',
     )
+  })
+
+  it('stores one table-order projection with attached participant visibility metadata', async () => {
+    const { channel, repo } = await buildConsumerHarness()
+
+    const envelope = {
+      eventType: 'order.created',
+      eventId: 'table-order-uuid',
+      eventVersion: '1.0.0',
+      source: 'order-service',
+      occurredAt: '2026-05-11T12:00:00Z',
+      traceId: 'trace-table-order-001',
+      tenant: {
+        organizationId: 'org-1',
+        restaurantId: 'rest-1',
+      },
+      actor: {
+        userId: 'organizer-1',
+        role: 'CUSTOMER',
+      },
+      payload: {
+        orderId: 'order-table-1',
+        restaurantId: 'rest-1',
+        tableId: 'table-1',
+        tableSessionId: 'session-1',
+        participationMode: 'SHARED_ORDER',
+        tableNumber: 'T1',
+        customerId: 'organizer-1',
+        organizerUserId: 'organizer-1',
+        participantUserIds: ['organizer-1', 'participant-2'],
+        totalPrice: 42,
+        itemCount: 2,
+        serviceMode: 'WAITER',
+      },
+    } as const
+
+    await channel.dispatch(createConsumeMessage('order.created', envelope))
+
+    expect(channel.ackedMessages).toHaveLength(1)
+    expect(channel.nackedMessages).toHaveLength(0)
+
+    const storedProjection = repo.read('order-table-1')
+
+    expect(storedProjection).not.toBeNull()
+    expect(storedProjection?.orderId).toBe('order-table-1')
+    expect(storedProjection?.participantUserIds).toEqual([
+      'organizer-1',
+      'participant-2',
+    ])
+    expect(repo.read('participant-2')).toBeNull()
   })
 })

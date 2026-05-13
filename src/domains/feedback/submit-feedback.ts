@@ -7,22 +7,32 @@ import type {
   OrderProjection,
   OrderProjectionRepository,
 } from './order-projection'
+import { orderProjectionCustomerCanSubmitFeedback } from './order-projection'
 
 export type SubmitFeedbackInput = {
   orderId: string
-  content: string | null
+  comment: string | null
   rating: number
   customerId: string
   restaurantId: string
 }
 
 export type SubmitFeedbackResult =
-  | { success: true; feedbackId: string; orderId: string; status: 'SUBMITTED' }
+  | {
+      success: true
+      feedbackId: string
+      orderId: string
+      restaurantId: string
+      rating: number
+      comment: string | null
+      status: 'SUBMITTED'
+      createdAt: Date
+    }
   | {
       success: false
       error:
         | 'ORDER_NOT_FOUND'
-        | 'ORDER_NOT_ELIGIBLE'
+        | 'ORDER_NOT_FULFILLED'
         | 'ORDER_NOT_OWNED'
         | 'DUPLICATE_FEEDBACK'
         | 'PROJECTION_UNAVAILABLE'
@@ -50,12 +60,15 @@ export async function submitFeedback(
     return { success: false, error: 'ORDER_NOT_FOUND' }
   }
 
-  if (projection.customerId !== input.customerId) {
+  if (!orderProjectionCustomerCanSubmitFeedback(projection, input.customerId)) {
     return { success: false, error: 'ORDER_NOT_OWNED' }
   }
 
-  if (projection.status !== 'SERVED') {
-    return { success: false, error: 'ORDER_NOT_ELIGIBLE' }
+  const eligibleStatus =
+    projection.serviceMode === 'SELF_SERVICE' ? 'PAID' : 'SERVED'
+
+  if (projection.status !== eligibleStatus) {
+    return { success: false, error: 'ORDER_NOT_FULFILLED' }
   }
 
   const existingFeedback = await deps.feedbackRepository.findByOrderId(
@@ -74,25 +87,29 @@ export async function submitFeedback(
     orderId: input.orderId,
     customerId: input.customerId,
     restaurantId,
-    content: input.content,
+    content: input.comment,
     rating: input.rating,
     status: 'SUBMITTED',
   }
 
-  await deps.feedbackRepository.save(feedbackToSave)
+  const savedFeedback = await deps.feedbackRepository.save(feedbackToSave)
   await deps.feedbackPublisher.publishSubmitted({
     feedbackId,
     orderId: input.orderId,
     restaurantId,
     customerId: input.customerId,
     rating: input.rating,
-    hasComment: input.content != null,
+    hasComment: input.comment != null,
   })
 
   return {
     success: true,
     feedbackId,
     orderId: input.orderId,
+    restaurantId,
+    rating: input.rating,
+    comment: input.comment,
     status: 'SUBMITTED',
+    createdAt: savedFeedback.createdAt ?? new Date(),
   }
 }

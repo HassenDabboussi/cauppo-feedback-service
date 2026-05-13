@@ -252,8 +252,6 @@ describe('Sprint 7 Task 7 order projection idempotency', () => {
     expect(projection?.status).toBe('SERVED')
     expect(projection?.customerId).toBe('cust-1')
     expect(projection?.acceptedById).toBe('staff-1')
-    expect(projection?.servedAt?.toISOString()).toBe(
-      '2025-01-15T10:30:00.000Z',
-    )
+    expect(projection?.servedAt?.toISOString()).toBe('2025-01-15T10:30:00.000Z')
   })
 })

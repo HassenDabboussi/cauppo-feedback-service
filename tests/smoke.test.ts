@@ -14,6 +14,9 @@ const buildApp = () =>
       async findById() {
         return null
       },
+      async listByCustomer() {
+        return []
+      },
       async updateStatus() {
         return null
       },

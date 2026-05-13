@@ -38,7 +38,7 @@ export function createApp(deps: AppDeps): Hono {
 
   app.route('/health', healthRoute)
   app.route(
-    '/v1/feedback',
+    '/v1',
     makeFeedbackRoutes({
       feedbackRepository: deps.feedbackRepository,
       orderProjectionRepository: deps.orderProjectionRepository,

@@ -16,6 +16,7 @@
     "lint": "bunx @biomejs/biome check src tests drizzle.config.ts biome.json",
     "format": "bunx @biomejs/biome format --write src tests drizzle.config.ts",
     "db:generate": "bunx drizzle-kit generate",
+    "db:init": "bun ./src/db/bootstrap-drizzle-migrations.ts && bun run db:migrate",
     "db:migrate": "bunx drizzle-kit migrate"
   },
   "dependencies": {

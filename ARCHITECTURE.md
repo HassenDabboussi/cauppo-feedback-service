@@ -68,7 +68,8 @@ feedback-service/
 | Method | Path | Auth | Role(s) | Summary |
 |---|---|---|---|---|
 | GET | /health | No | — | Liveness and dependency health check |
-| POST | /v1/feedback | Yes | CUSTOMER | Submit feedback for an order in SERVED status |
+| GET | /v1/customer/feedback | Yes | CUSTOMER | List customer-owned feedback history |
+| POST | /v1/feedback | Yes | CUSTOMER | Submit feedback for an order once it becomes feedback-eligible (`SERVED` in `WAITER` mode or `PAID` in `SELF_SERVICE` mode) |
 | GET | /v1/feedback/{feedbackId} | Yes | CUSTOMER | Read customer-owned feedback detail |
 | GET | /v1/manager/feedback | Yes | MANAGER | List feedback for the selected restaurant |
 | GET | /v1/manager/feedback/{feedbackId} | Yes | MANAGER | Read one feedback item |
@@ -88,7 +89,9 @@ Batch read and batch archive apply the same lifecycle rule as single-item modera
 ### Internal Endpoints (if any)
 No canonical internal REST endpoints are defined for feedback-service in project_management/SYSTEM_ARCHITECTURE.md.
 
-Feedback submission eligibility is projection-based in v0.1: feedback-service consumes `cauppo.orders` `order.created` and `order.status_changed`, maintains a local order snapshot keyed by `order_id`, and validates `POST /v1/feedback` against that projection.
+Feedback submission eligibility is projection-based in v0.1: feedback-service consumes `cauppo.orders` `order.created` and `order.status_changed`, maintains a local order snapshot keyed by `order_id`, validates `POST /v1/feedback` against that projection, and uses the same projection to support customer feedback-history ownership checks.
+
+Customer Hub uses feedback-service only for feedback submission and feedback-history reads. Live Now, ordering-round state, shared-cart/readiness behavior, Scan Again leave/end-session behavior, table-order placement, and order visibility remain order-service plus notification-service concerns.
 
 ⚠️ DOC DISCREPANCY: docs/api-contracts.md does not yet describe the projection-based order eligibility seam. The canonical implementation contract is the local projection defined by SYSTEM_ARCHITECTURE.md §3.2-§3.3, not a synchronous order-service REST lookup.
 
@@ -135,7 +138,7 @@ Feedback submission eligibility is projection-based in v0.1: feedback-service co
 | Exchange | Routing Key | Handler Action |
 |---|---|---|
 | cauppo.orders | order.created | Seed the local order-feedback projection with `order_id`, `restaurant_id`, `customer_id`, and the initial status baseline used by submission guards |
-| cauppo.orders | order.status_changed | Update the projected order status; `SERVED` is the only eligible feedback-submission state |
+| cauppo.orders | order.status_changed | Update the projected order status; feedback becomes eligible when fulfillment is complete (`SERVED` in WAITER mode, `PAID` in SELF_SERVICE mode) |
 
 ## 8. Dependencies
 ### Upstream (services this service calls)

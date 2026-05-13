@@ -12,8 +12,12 @@ type AuthClaims = {
 type OrderProjection = {
   orderId: string
   customerId: string
+  participantUserIds?: string[] | null
   restaurantId: string
+  restaurantName?: string | null
+  restaurantLogoUrl?: string | null
   status: string
+  serviceMode?: 'WAITER' | 'SELF_SERVICE' | null
 }
 
 type SavedFeedback = {
@@ -63,9 +67,18 @@ class FakeFeedbackRepository {
   }
 
   async save(feedback: SavedFeedback): Promise<SavedFeedback> {
-    this.savedFeedback.push(feedback)
+    const savedFeedback = {
+      ...feedback,
+      createdAt: new Date('2026-05-07T12:00:00.000Z'),
+    }
 
-    return feedback
+    this.savedFeedback.push(savedFeedback)
+
+    return savedFeedback
+  }
+
+  async listByCustomer(): Promise<SavedFeedback[]> {
+    return []
   }
 }
 
@@ -104,7 +117,7 @@ function buildApp(options: {
   }
 
   app.route(
-    '/v1/feedback',
+    '/v1',
     makeFeedbackRoutes({
       orderProjectionRepository: options.orderProjectionRepository,
       feedbackRepository: options.feedbackRepository,
@@ -163,7 +176,9 @@ describe('POST /v1/feedback contract', () => {
           orderId: 'ord-1',
           customerId: 'cust-1',
           restaurantId: 'rest-1',
+          restaurantName: 'Spizzala',
           status: 'SERVED',
+          serviceMode: 'WAITER',
         },
       ]),
       feedbackRepository,
@@ -171,7 +186,7 @@ describe('POST /v1/feedback contract', () => {
     })
   })
 
-  it('returns 201 Created, persists SUBMITTED feedback, and publishes feedback.submitted for a served owned order', async () => {
+  it('returns the canonical submit receipt for a waiter-mode served order', async () => {
     const response = await app.request('/v1/feedback', {
       method: 'POST',
       headers: {
@@ -179,7 +194,7 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-1',
-        content: 'Great food',
+        comment: 'Great food',
         rating: 5,
       }),
     })
@@ -188,10 +203,14 @@ describe('POST /v1/feedback contract', () => {
 
     const body = await response.json()
 
-    expect(typeof body.feedbackId).toBe('string')
-    expect(body.feedbackId.length).toBeGreaterThan(0)
+    expect(typeof body.id).toBe('string')
+    expect(body.id.length).toBeGreaterThan(0)
     expect(body.orderId).toBe('ord-1')
+    expect(body.restaurantId).toBe('rest-1')
+    expect(body.rating).toBe(5)
+    expect(body.comment).toBe('Great food')
     expect(body.status).toBe('SUBMITTED')
+    expect(typeof body.createdAt).toBe('string')
 
     expect(feedbackRepository.savedFeedback).toHaveLength(1)
     expect(feedbackRepository.savedFeedback[0]?.orderId).toBe('ord-1')
@@ -205,6 +224,53 @@ describe('POST /v1/feedback contract', () => {
     )
   })
 
+  it('allows an attached table-order participant to submit feedback against the one placed order', async () => {
+    app = buildApp({
+      claims: {
+        sub: 'participant-2',
+        role: 'CUSTOMER',
+        restaurantId: 'rest-1',
+      },
+      orderProjectionRepository: new FakeOrderProjectionRepository([
+        {
+          orderId: 'ord-table-1',
+          customerId: 'organizer-1',
+          participantUserIds: ['organizer-1', 'participant-2'],
+          restaurantId: 'rest-1',
+          restaurantName: 'Spizzala',
+          status: 'SERVED',
+          serviceMode: 'WAITER',
+        },
+      ]),
+      feedbackRepository,
+      feedbackPublisher,
+    })
+
+    const response = await app.request('/v1/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        orderId: 'ord-table-1',
+        comment: 'Shared dinner was great',
+        rating: 5,
+      }),
+    })
+
+    expect(response.status).toBe(201)
+
+    const body = await response.json()
+
+    expect(body.orderId).toBe('ord-table-1')
+    expect(body.restaurantId).toBe('rest-1')
+    expect(feedbackRepository.savedFeedback).toHaveLength(1)
+    expect(feedbackRepository.savedFeedback[0]?.customerId).toBe(
+      'participant-2',
+    )
+    expect(feedbackPublisher.publishedEvents).toHaveLength(1)
+  })
+
   it('returns 401 when auth claims are missing', async () => {
     app = buildApp({
       orderProjectionRepository: new FakeOrderProjectionRepository([
@@ -213,6 +279,7 @@ describe('POST /v1/feedback contract', () => {
           customerId: 'cust-1',
           restaurantId: 'rest-1',
           status: 'SERVED',
+          serviceMode: 'WAITER',
         },
       ]),
       feedbackRepository,
@@ -227,7 +294,7 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-1',
-        content: 'Great food',
+        comment: 'Great food',
         rating: 5,
       }),
     })
@@ -266,7 +333,7 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-1',
-        content: 'Great food',
+        comment: 'Great food',
         rating: 5,
       }),
     })
@@ -274,7 +341,7 @@ describe('POST /v1/feedback contract', () => {
     await expectErrorResponse(response, 403, 'FORBIDDEN')
   })
 
-  it('returns 422 when the order is not found in the local projection', async () => {
+  it('returns 404 when the order is not found in the local projection', async () => {
     app = buildApp({
       claims: {
         sub: 'cust-1',
@@ -293,15 +360,15 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-unknown',
-        content: 'Great food',
+        comment: 'Great food',
         rating: 5,
       }),
     })
 
-    await expectErrorResponse(response, 422, 'ORDER_NOT_FOUND')
+    await expectErrorResponse(response, 404, 'ORDER_NOT_FOUND')
   })
 
-  it('returns 422 when the order has not reached SERVED', async () => {
+  it('returns 422 ORDER_NOT_FULFILLED when a waiter-mode order has not reached SERVED', async () => {
     app = buildApp({
       claims: {
         sub: 'cust-1',
@@ -327,12 +394,83 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-2',
-        content: 'Still waiting',
+        comment: 'Still waiting',
         rating: 3,
       }),
     })
 
-    await expectErrorResponse(response, 422, 'ORDER_NOT_ELIGIBLE')
+    await expectErrorResponse(response, 422, 'ORDER_NOT_FULFILLED')
+  })
+
+  it('accepts a self-service order once it reaches PAID', async () => {
+    app = buildApp({
+      claims: {
+        sub: 'cust-1',
+        role: 'CUSTOMER',
+        restaurantId: 'rest-1',
+      },
+      orderProjectionRepository: new FakeOrderProjectionRepository([
+        {
+          orderId: 'ord-self-1',
+          customerId: 'cust-1',
+          restaurantId: 'rest-1',
+          restaurantName: 'Spizzala',
+          status: 'PAID',
+          serviceMode: 'SELF_SERVICE',
+        },
+      ]),
+      feedbackRepository,
+      feedbackPublisher,
+    })
+
+    const response = await app.request('/v1/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        orderId: 'ord-self-1',
+        comment: 'Smooth pickup',
+        rating: 4,
+      }),
+    })
+
+    expect(response.status).toBe(201)
+  })
+
+  it('rejects a self-service order before PAID', async () => {
+    app = buildApp({
+      claims: {
+        sub: 'cust-1',
+        role: 'CUSTOMER',
+        restaurantId: 'rest-1',
+      },
+      orderProjectionRepository: new FakeOrderProjectionRepository([
+        {
+          orderId: 'ord-self-2',
+          customerId: 'cust-1',
+          restaurantId: 'rest-1',
+          status: 'READY',
+          serviceMode: 'SELF_SERVICE',
+        },
+      ]),
+      feedbackRepository,
+      feedbackPublisher,
+    })
+
+    const response = await app.request('/v1/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        orderId: 'ord-self-2',
+        comment: 'Too early',
+        rating: 2,
+      }),
+    })
+
+    await expectErrorResponse(response, 422, 'ORDER_NOT_FULFILLED')
   })
 
   it('returns 403 when the order belongs to a different customer', async () => {
@@ -361,7 +499,7 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-99',
-        content: 'Great food',
+        comment: 'Great food',
         rating: 5,
       }),
     })
@@ -389,7 +527,7 @@ describe('POST /v1/feedback contract', () => {
       },
       body: JSON.stringify({
         orderId: 'ord-1',
-        content: 'Great food',
+        comment: 'Great food',
         rating: 5,
       }),
     })

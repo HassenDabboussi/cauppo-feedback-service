@@ -5,7 +5,17 @@ import type {
 import type { OrderProjectionRepository } from './order-projection'
 
 export type GetFeedbackDetailResult =
-  | { found: true; feedback: SavedFeedback; orderStatus: string }
+  | {
+      found: true
+      feedback: SavedFeedback
+      order: {
+        restaurantName: string | null
+        tableNumber: string | null
+        totalPrice: number | null
+        itemCount: number | null
+        createdAt: Date | null
+      }
+    }
   | { found: false; error: 'FEEDBACK_NOT_FOUND' | 'FORBIDDEN' }
 
 export async function getFeedbackDetail(
@@ -31,6 +41,12 @@ export async function getFeedbackDetail(
   return {
     found: true,
     feedback,
-    orderStatus: projection?.status ?? 'UNKNOWN',
+    order: {
+      restaurantName: projection?.restaurantName ?? null,
+      tableNumber: projection?.tableNumber ?? null,
+      totalPrice: projection?.totalPrice ?? null,
+      itemCount: projection?.itemCount ?? null,
+      createdAt: projection?.createdAt ?? null,
+    },
   }
 }

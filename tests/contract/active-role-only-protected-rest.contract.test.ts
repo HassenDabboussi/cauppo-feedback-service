@@ -8,7 +8,10 @@ const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const feedbackServiceRoot = resolve(currentDirectory, '../..')
 
 const envConfigPath = resolve(feedbackServiceRoot, 'src/config/env.ts')
-const authMiddlewarePath = resolve(feedbackServiceRoot, 'src/http/middleware/auth.ts')
+const authMiddlewarePath = resolve(
+  feedbackServiceRoot,
+  'src/http/middleware/auth.ts',
+)
 const architecturePath = resolve(feedbackServiceRoot, 'ARCHITECTURE.md')
 
 const envConfigSource = readFileSync(envConfigPath, 'utf8')
@@ -27,8 +30,12 @@ describe('Gate B active-role-only contract - feedback-service protected REST', (
   test('red: protected REST auth middleware no longer falls back to legacy bearer claims on migrated routes', () => {
     expect(authMiddlewareSource).not.toContain('isLegacyOnlyGateMode')
     expect(authMiddlewareSource).not.toContain('claims.legacyClaims')
-    expect(authMiddlewareSource).not.toContain("context.set('auth', claims.legacyClaims)")
+    expect(authMiddlewareSource).not.toContain(
+      "context.set('auth', claims.legacyClaims)",
+    )
     expect(architectureSource).not.toContain('runs in explicit `dual` mode')
-    expect(architectureSource).not.toContain('still permits legacy bearer fallback')
+    expect(architectureSource).not.toContain(
+      'still permits legacy bearer fallback',
+    )
   })
 })

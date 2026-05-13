@@ -1,12 +1,15 @@
 import type { FeedbackRepository } from '../../persistence/feedback-repository'
 
 import {
+  type ModerationAction,
   canApplyModerationAction,
   getModerationTargetStatus,
-  type ModerationAction,
 } from './moderate-feedback'
 
-export type BatchModerationAction = Extract<ModerationAction, 'read' | 'archive'>
+export type BatchModerationAction = Extract<
+  ModerationAction,
+  'read' | 'archive'
+>
 
 export type BatchModerationResult = {
   updatedCount: number
