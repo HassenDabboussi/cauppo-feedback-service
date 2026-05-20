@@ -1,4 +1,5 @@
 import type { FeedbackPublisher } from '../../events/publish-feedback-submitted'
+import { FEEDBACK_SUBMITTED_ROUTING_KEY } from '../../events/publish-feedback-submitted'
 import type {
   FeedbackRepository,
   SavedFeedbackInput,
@@ -15,6 +16,7 @@ export type SubmitFeedbackInput = {
   rating: number
   customerId: string
   restaurantId: string
+  traceId: string
 }
 
 export type SubmitFeedbackResult =
@@ -22,6 +24,7 @@ export type SubmitFeedbackResult =
       success: true
       feedbackId: string
       orderId: string
+      organizationId: string | null
       restaurantId: string
       rating: number
       comment: string | null
@@ -93,19 +96,39 @@ export async function submitFeedback(
   }
 
   const savedFeedback = await deps.feedbackRepository.save(feedbackToSave)
+  const submittedAt = (savedFeedback.createdAt ?? new Date()).toISOString()
   await deps.feedbackPublisher.publishSubmitted({
-    feedbackId,
-    orderId: input.orderId,
-    restaurantId,
-    customerId: input.customerId,
-    rating: input.rating,
-    hasComment: input.comment != null,
+    eventId: crypto.randomUUID(),
+    eventType: FEEDBACK_SUBMITTED_ROUTING_KEY,
+    eventVersion: '2.0.0',
+    source: 'feedback-service',
+    occurredAt: submittedAt,
+    traceId: input.traceId,
+    tenant: {
+      organizationId: projection.organizationId ?? null,
+      restaurantId,
+    },
+    actor: {
+      userId: input.customerId,
+      role: 'CUSTOMER',
+    },
+    payload: {
+      feedbackId,
+      organizationId: projection.organizationId ?? null,
+      restaurantId,
+      customerId: input.customerId,
+      orderId: input.orderId,
+      rating: input.rating,
+      commentPresent: input.comment != null,
+      submittedAt,
+    },
   })
 
   return {
     success: true,
     feedbackId,
     orderId: input.orderId,
+    organizationId: projection.organizationId ?? null,
     restaurantId,
     rating: input.rating,
     comment: input.comment,

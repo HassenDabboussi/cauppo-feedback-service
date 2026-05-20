@@ -120,6 +120,7 @@ Customer Hub uses feedback-service only for feedback submission and feedback-his
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | order_id | UUID | PK | Order UUID sourced from order-service events |
+| organization_id | TEXT | Nullable | Organization UUID from order-service events for owner analytics and recent-activity tenant scope |
 | restaurant_id | UUID | NOT NULL | Restaurant UUID used for tenant-safe filtering |
 | customer_id | UUID | NOT NULL | Customer UUID used for ownership checks |
 | status | order_status | NOT NULL | Latest projected canonical order status |
@@ -129,7 +130,7 @@ Customer Hub uses feedback-service only for feedback submission and feedback-his
 ## 6. Events Published
 | Exchange | Routing Key | Trigger | Payload Fields |
 |---|---|---|---|
-| cauppo.feedback | feedback.submitted | Customer submits feedback | feedbackId, orderId, restaurantId, customerId, rating, hasComment |
+| cauppo.feedback | feedback.submitted | Customer submits feedback | event envelope with `eventId`, `eventType`, `eventVersion`, `source`, `occurredAt`, `traceId`, `tenant.organizationId`, `tenant.restaurantId`, `actor.userId`, `actor.role`, and payload `feedbackId`, `organizationId`, `restaurantId`, `customerId`, `orderId`, `rating`, `commentPresent`, `submittedAt` |
 | cauppo.feedback | feedback.read | Manager marks feedback as read | feedbackId, restaurantId, readBy |
 | cauppo.feedback | feedback.archived | Manager archives feedback | feedbackId, restaurantId, archivedBy |
 | cauppo.feedback | feedback.unarchived | Manager restores archived feedback to READ | feedbackId, restaurantId, restoredBy |

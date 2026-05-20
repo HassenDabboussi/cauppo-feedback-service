@@ -182,7 +182,7 @@ const buildApp = (options?: {
       options?.orderProjectionSeed,
     ),
     publisher: {
-      async publishSubmitted() {},
+      async publishSubmitted(_event: unknown) {},
     },
   })
 

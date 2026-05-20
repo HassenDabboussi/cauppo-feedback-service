@@ -35,7 +35,7 @@ type SavedFeedback = {
 
 type PublishedEvent = {
   routingKey: string
-  payload: Record<string, unknown>
+  payload: unknown
 }
 
 type AppEnv = {
@@ -94,7 +94,7 @@ class FakeFeedbackRepository {
 class FakeFeedbackPublisher {
   publishedEvents: PublishedEvent[] = []
 
-  async publishSubmitted(payload: Record<string, unknown>): Promise<void> {
+  async publishSubmitted(payload: unknown): Promise<void> {
     this.publishedEvents.push({
       routingKey: 'feedback.submitted',
       payload,

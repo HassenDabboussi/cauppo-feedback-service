@@ -19,6 +19,7 @@ export function makeOrderProjectionRepository(
         .insert(orderFeedbackProjection)
         .values({
           orderId: projection.orderId,
+          organizationId: projection.organizationId ?? null,
           restaurantId: projection.restaurantId,
           restaurantName: projection.restaurantName ?? null,
           restaurantLogoUrl: projection.restaurantLogoUrl ?? null,
@@ -41,6 +42,7 @@ export function makeOrderProjectionRepository(
             status:
               projection.status as (typeof orderFeedbackProjection.$inferInsert)['status'],
             updatedAt,
+            organizationId: projection.organizationId ?? null,
             restaurantName: projection.restaurantName ?? null,
             restaurantLogoUrl: projection.restaurantLogoUrl ?? null,
             customerId: projection.customerId,
@@ -68,6 +70,7 @@ export function makeOrderProjectionRepository(
 
       return {
         orderId: projection.orderId,
+        organizationId: projection.organizationId,
         restaurantId: projection.restaurantId,
         restaurantName: projection.restaurantName,
         restaurantLogoUrl: projection.restaurantLogoUrl,

@@ -50,6 +50,7 @@ export const customerFeedback = pgTable(
 
 export const orderFeedbackProjection = pgTable('order_feedback_projection', {
   orderId: uuid('order_id').primaryKey(),
+  organizationId: text('organization_id'),
   restaurantId: uuid('restaurant_id').notNull(),
   restaurantName: text('restaurant_name'),
   restaurantLogoUrl: text('restaurant_logo_url'),

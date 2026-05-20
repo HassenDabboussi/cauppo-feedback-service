@@ -2,6 +2,7 @@ import type { OrderProjectionEvent } from '../../contracts/events/order-projecti
 
 export type OrderProjection = {
   orderId: string
+  organizationId?: string | null
   restaurantId: string
   restaurantName?: string | null
   restaurantLogoUrl?: string | null
@@ -66,6 +67,7 @@ const withExistingOrderContext = (
   existing: OrderProjection | null,
 ): OrderProjection => ({
   ...projection,
+  organizationId: projection.organizationId ?? existing?.organizationId ?? null,
   restaurantName: projection.restaurantName ?? existing?.restaurantName ?? null,
   restaurantLogoUrl:
     projection.restaurantLogoUrl ?? existing?.restaurantLogoUrl ?? null,
@@ -103,6 +105,7 @@ export async function processOrderEvent(
         withExistingOrderContext(
           {
             orderId: event.payload.orderId,
+            organizationId: event.payload.organizationId ?? null,
             restaurantId: event.payload.restaurantId,
             restaurantName: event.payload.restaurantName ?? null,
             restaurantLogoUrl: event.payload.restaurantLogoUrl ?? null,
@@ -136,6 +139,7 @@ export async function processOrderEvent(
         withExistingOrderContext(
           {
             orderId: event.payload.orderId,
+            organizationId: event.payload.organizationId ?? null,
             restaurantId: event.payload.restaurantId,
             restaurantName: event.payload.restaurantName ?? null,
             restaurantLogoUrl: event.payload.restaurantLogoUrl ?? null,

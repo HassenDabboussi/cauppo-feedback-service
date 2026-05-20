@@ -224,6 +224,7 @@ export function makeFeedbackRoutes(deps: {
         rating: parsedBody.data.rating,
         customerId: claims.sub,
         restaurantId: claims.restaurantId ?? '',
+        traceId: c.get('traceId'),
       },
       deps,
     )

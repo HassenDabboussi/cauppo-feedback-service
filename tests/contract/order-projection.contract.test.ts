@@ -34,6 +34,7 @@ describe('processOrderEvent contract', () => {
       occurredAt: '2025-01-01T00:00:00Z',
       payload: {
         orderId: 'ord-1',
+        organizationId: 'org-1',
         restaurantId: 'rest-1',
         customerId: 'cust-1',
         serviceMode: 'WAITER',
@@ -44,6 +45,7 @@ describe('processOrderEvent contract', () => {
 
     expect(createdRepo.upsertCalls).toHaveLength(1)
     expect(createdRepo.upsertCalls[0]?.orderId).toBe('ord-1')
+    expect(createdRepo.upsertCalls[0]?.organizationId).toBe('org-1')
     expect(createdRepo.upsertCalls[0]?.restaurantId).toBe('rest-1')
     expect(createdRepo.upsertCalls[0]?.customerId).toBe('cust-1')
     expect(createdRepo.upsertCalls[0]?.status).toBe('PENDING')

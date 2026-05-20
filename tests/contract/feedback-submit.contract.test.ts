@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
 
+import type { FeedbackSubmittedEvent } from '../../src/events/publish-feedback-submitted'
 import { makeFeedbackRoutes } from '../../src/routes/feedback'
 
 type AuthClaims = {
@@ -11,6 +12,7 @@ type AuthClaims = {
 
 type OrderProjection = {
   orderId: string
+  organizationId?: string | null
   customerId: string
   participantUserIds?: string[] | null
   restaurantId: string
@@ -32,7 +34,7 @@ type SavedFeedback = {
 
 type PublishedEvent = {
   routingKey: string
-  payload: Record<string, unknown>
+  payload: FeedbackSubmittedEvent
 }
 
 type AppEnv = {
@@ -85,7 +87,7 @@ class FakeFeedbackRepository {
 class FakeFeedbackPublisher {
   publishedEvents: PublishedEvent[] = []
 
-  async publishSubmitted(payload: Record<string, unknown>): Promise<void> {
+  async publishSubmitted(payload: FeedbackSubmittedEvent): Promise<void> {
     this.publishedEvents.push({
       routingKey: 'feedback.submitted',
       payload,
@@ -174,6 +176,7 @@ describe('POST /v1/feedback contract', () => {
       orderProjectionRepository: new FakeOrderProjectionRepository([
         {
           orderId: 'ord-1',
+          organizationId: 'org-1',
           customerId: 'cust-1',
           restaurantId: 'rest-1',
           restaurantName: 'Spizzala',
@@ -222,6 +225,30 @@ describe('POST /v1/feedback contract', () => {
     expect(feedbackPublisher.publishedEvents[0]?.routingKey).toBe(
       'feedback.submitted',
     )
+    expect(feedbackPublisher.publishedEvents[0]?.payload).toMatchObject({
+      eventType: 'feedback.submitted',
+      eventVersion: '2.0.0',
+      source: 'feedback-service',
+      traceId: expect.any(String),
+      tenant: {
+        organizationId: 'org-1',
+        restaurantId: 'rest-1',
+      },
+      actor: {
+        userId: 'cust-1',
+        role: 'CUSTOMER',
+      },
+      payload: {
+        feedbackId: body.id,
+        organizationId: 'org-1',
+        restaurantId: 'rest-1',
+        customerId: 'cust-1',
+        orderId: 'ord-1',
+        rating: 5,
+        commentPresent: true,
+        submittedAt: body.createdAt,
+      },
+    })
   })
 
   it('allows an attached table-order participant to submit feedback against the one placed order', async () => {

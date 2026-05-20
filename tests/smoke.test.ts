@@ -37,7 +37,7 @@ const buildApp = () =>
       },
     },
     publisher: {
-      async publishSubmitted() {},
+      async publishSubmitted(_event: unknown) {},
     },
   })
 

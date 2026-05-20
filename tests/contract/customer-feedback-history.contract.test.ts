@@ -93,7 +93,7 @@ class FakeFeedbackRepository {
 }
 
 class FakeFeedbackPublisher {
-  async publishSubmitted(_payload: Record<string, unknown>): Promise<void> {}
+  async publishSubmitted(_event: unknown): Promise<void> {}
 }
 
 function buildApp(options: {
