@@ -26,28 +26,6 @@ export const orderStatusEnum = pgEnum('order_status', [
   'CANCELLED',
 ])
 
-export const customerFeedback = pgTable(
-  'customer_feedback',
-  {
-    id: uuid('id').defaultRandom().primaryKey(),
-    customerId: text('customer_id').notNull(),
-    restaurantId: uuid('restaurant_id').notNull(),
-    orderId: uuid('order_id').unique(),
-    content: text('content'),
-    rating: integer('rating').notNull(),
-    status: feedbackStatusEnum('status').notNull().default('SUBMITTED'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    check(
-      'customer_feedback_rating_check',
-      sql`${table.rating} >= 1 AND ${table.rating} <= 5`,
-    ),
-  ],
-)
-
 export const orderFeedbackProjection = pgTable('order_feedback_projection', {
   orderId: uuid('order_id').primaryKey(),
   organizationId: text('organization_id'),
@@ -70,3 +48,27 @@ export const orderFeedbackProjection = pgTable('order_feedback_projection', {
     .notNull()
     .defaultNow(),
 })
+
+export const customerFeedback = pgTable(
+  'customer_feedback',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    customerId: text('customer_id').notNull(),
+    restaurantId: uuid('restaurant_id').notNull(),
+    orderId: uuid('order_id')
+      .unique()
+      .references(() => orderFeedbackProjection.orderId),
+    content: text('content'),
+    rating: integer('rating').notNull(),
+    status: feedbackStatusEnum('status').notNull().default('SUBMITTED'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      'customer_feedback_rating_check',
+      sql`${table.rating} >= 1 AND ${table.rating} <= 5`,
+    ),
+  ],
+)
